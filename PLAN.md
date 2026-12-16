@@ -32,12 +32,12 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 | `person_age` | Yaş | sayısal | >100 olan satırlar hatalı → çıkar |
 | `person_income` | Yıllık gelir | sayısal | Çok çarpık → LogReg/KNN için `log1p` |
 | `person_home_ownership` | Ev durumu (RENT/OWN/MORTGAGE/OTHER) | kategorik | One-hot |
-| `person_emp_length` | Çalışma süresi (yıl) | sayısal | Eksik → medyan; >60 hatalı → çıkar |
+| `person_emp_length` | Çalışma süresi (yıl) | sayısal | Eksik → medyan; >60 hatalı → çıkar; eksiklik bayrağı (`add_indicator`) **Aşama 4'te CV ile denenir** |
 | `loan_intent` | Kredi amacı (EDUCATION, MEDICAL, VENTURE, PERSONAL, DEBTCONSOLIDATION, HOMEIMPROVEMENT) | kategorik | One-hot |
 | `loan_grade` | Bankanın kredi notu (A en iyi … G en kötü) | sıralı | `OrdinalEncoder` (A<B<…<G) |
 | `loan_amnt` | Kredi tutarı | sayısal | — |
-| `loan_int_rate` | Faiz oranı (%) | sayısal | Eksik → **aynı `loan_grade` grubunun medyanı** |
-| `loan_percent_income` | Kredi tutarı / gelir | sayısal | Formda **sorulmaz**, uygulamada hesaplanır |
+| `loan_int_rate` | Faiz oranı (%) | sayısal | Eksik → **aynı `loan_grade` grubunun medyanı**; eksiklik bayrağı yok |
+| `loan_percent_income` | Kredi tutarı / gelir | sayısal | **Ham sütun kullanılmaz.** Pipeline'ın ilk adımı `loan_amnt / person_income` olarak yeniden hesaplar; formda sorulmaz |
 | `cb_person_default_on_file` | Geçmişte temerrüt kaydı (Y/N) | ikili | Y→1, N→0 |
 | `cb_person_cred_hist_length` | Kredi geçmişi süresi (yıl) | sayısal | — |
 | `loan_status` | **Hedef** — 1 = temerrüt | ikili | — |
@@ -49,6 +49,20 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 - Aykırı değerler: yaşı 120+ olan birkaç kayıt, çalışma süresi 123 yıl gibi kayıtlar, milyonlarca gelir
 - Sınıf dağılımı ≈ %78 / %22 → **dengesiz**. "Herkese 0 de" diyen bir model bile ~%78 doğruluk alır (DummyClassifier ile göster)
 - `loan_percent_income` ≈ `round(loan_amnt / person_income, 2)` mi? Kontrol et (eşitse uygulamada hesaplayarak üret)
+
+✅ Gerçek değerler `notebooks/01_eda.ipynb` §12'de: eksik 3.116 / 895, tekrar 165, imkânsız değer 7 satır, sınıf oranı %78,18 / %21,82.
+
+### EDA sonrası kararlar (16 Aralık 2026, onaylandı)
+
+**Karar 1: `loan_percent_income` yeniden hesaplanır, ham sütun kullanılmaz.**
+- Bulgu: satırların %96,9'unda ham sütun `round(loan_amnt / person_income, 2)` ile aynı. Ama 429 satırda kayıtlı oran hesaplananın ≈0,85 katı ve bu satırların **%100'ü temerrüt**. Fark > 0,05 olan **68 satır** var (hepsi temerrüt, en büyük fark 0,093). Bu satırlarda `loan_amnt` yuvarlak tutar (%81,6'sı 500'ün katı); bozuk olan oran sütunu.
+- Risk: model "kayıtlı oran hesaplanandan düşükse temerrüt" izini öğrenir → test skoru şişer, uygulamada bu iz hiç oluşmaz (veri sızıntısı + eğitim/kullanım tutarsızlığı).
+- Uygulama: ham sütun model girdisinden (X) çıkarılır. Pipeline'ın **ilk adımı** oranı `loan_amnt / person_income` olarak hesaplar (yuvarlamasız, öğrenen bir şey yok). Uygulama sadece `loan_amnt` ve `person_income` verir; oran tek bir yerde hesaplanır.
+
+**Karar 2: Eksiklik bayrağı koşullu.**
+- `person_emp_length`: eksik olanlarda temerrüt %31,5 (n = 895), dolu olanlarda %21,5 → fark +10,0 puan, iki oran z-testi z = 7,12, p ≈ 1·10⁻¹². Fark aynı kredi notu içinde de sürüyor (ör. A: %20,2'ye karşı %9,6). **Fark belirgin → Aşama 4 baseline CV'de bayraklı/bayraksız denenir, ROC-AUC'yi iyileştirirse tutulur.**
+- `loan_int_rate`: eksik %20,7, dolu %21,9 → fark −1,3 puan, z = −1,63, p = 0,10. **Fark belirgin değil → bayrak eklenmez.**
+- Sınırlılık (rapora yazılacak): uygulamada çalışma süresi zorunlu alan, bu yüzden bayrak kullanımda **hep 0** olur. Model eğitimde gördüğü "çalışma süresi bilinmiyor" sinyalini uygulamada hiç kullanmaz.
 
 ## 3. Ortam ve repo yapısı
 
@@ -117,20 +131,23 @@ credit-risk-term-project/
 - `loan_percent_income` ile `loan_amnt/person_income` ilişkisinin kontrolü
 - Her grafiğin altına 1–2 cümle Türkçe yorum (rapor için hazır metin olur)
 - **Çıktılar:** `reports/figures/eda_*.png`, rapor için bulgu listesi
+- **Durum:** ✅ tamamlandı. Bulgular notebook §13'te, kararlar §2 "EDA sonrası kararlar"da.
 
 ### Aşama 3 — Ön İşleme (`src/data.py`, `src/preprocessing.py`)
 **3a. Kural tabanlı temizlik (split'ten önce, veriden bir şey "öğrenmez")**
 - Tekrarlı satırları sil (aynı satır hem train'e hem test'e düşmesin)
-- `person_age > 100` ve `person_emp_length > 60` satırlarını sil; ayrıca `person_emp_length > person_age - 14` gibi mantıksız kayıtları kontrol et
-- Silinen satır sayılarını kaydet (rapora yazılacak)
+- `person_age > 100` ve `person_emp_length > 60` satırlarını sil; ayrıca `person_emp_length > person_age - 14` gibi mantıksız kayıtları kontrol et (EDA: ek satır yakalamıyor)
+- Silinen satır sayılarını kaydet (rapora yazılacak). EDA'ya göre beklenen: 165 + 7 → 32.409 satır kalır
+- Model girdisi (X) = uygulamanın formdan aldığı 10 ham özellik. Ham `loan_percent_income` X'e **girmez** (Karar 1); özellik listesi `src/config.py`'de
 
 **3b. Train/test ayrımı**
 - `train_test_split(test_size=0.2, stratify=y, random_state=42)`
 - Test seti **sadece en sonda bir kez** kullanılır. Model seçimi, HPO ve eşik seçimi train içindeki CV ile yapılır.
 
 **3c. Pipeline içi dönüşümler (yalnızca train'e fit edilir)**
-- `GradeMedianImputer` (özel transformer): `loan_int_rate` eksiklerini train'deki aynı `loan_grade` grubunun medyanıyla doldurur. Faiz oranı nota bağlı olduğu için genel medyandan daha doğru.
-- `person_emp_length` → `SimpleImputer(strategy="median")` (+ istersen `add_indicator=True`)
+- **İlk adım:** oran hesaplayıcı (`FunctionTransformer` ya da küçük bir transformer): `loan_percent_income = loan_amnt / person_income` sütununu ekler (yuvarlamasız). Durumsuzdur, veriden bir şey öğrenmez. Uygulama da oranı ekranda göstermek için aynı fonksiyonu çağırır (Karar 1).
+- `GradeMedianImputer` (özel transformer): `loan_int_rate` eksiklerini train'deki aynı `loan_grade` grubunun medyanıyla doldurur. Faiz oranı nota bağlı olduğu için genel medyandan daha doğru (EDA: hata 0,79 puana karşı genel medyanda 2,69). Eksiklik bayrağı yok.
+- `person_emp_length` → `SimpleImputer(strategy="median", add_indicator=...)`. Bayrak preprocessor fonksiyonlarına parametre olarak verilir (ör. `emp_missing_indicator: bool`); açık/kapalı kararı Aşama 4'te (Karar 2)
 - `cb_person_default_on_file` → 0/1
 - `loan_grade` → `OrdinalEncoder(categories=[["A","B","C","D","E","F","G"]])`
 - `person_home_ownership`, `loan_intent` → `OneHotEncoder(handle_unknown="ignore")`
@@ -152,7 +169,8 @@ Dört farklı öğrenme yaklaşımı + taban çizgisi:
 - **Dengesizlik:** Varsayılan çözüm sınıf ağırlıkları: LogReg/RF'de `class_weight="balanced"`, XGBoost'ta `scale_pos_weight = negatif/pozitif`. KNN'de ağırlık yok, eşik ayarıyla telafi edilir.
 - **Ek deney (opsiyonel, +puan):** `imblearn.pipeline.Pipeline` ile SMOTE. Yalnızca eğitim katlarına uygulanır; sonucu class_weight ile karşılaştır.
 - **Baseline adımı:** Her modeli varsayılan parametrelerle `StratifiedKFold(5)` CV'de çalıştır. Bu tablo, "HPO öncesi" sütunu olur.
-- **Çıktılar:** baseline CV tablosu (ortalama ± std)
+- **Eksiklik bayrağı deneyi (Karar 2):** Baseline CV'yi `person_emp_length` bayrağı açık ve kapalı olarak, aynı katlarla tekrarla. Bayrak ROC-AUC'yi iyileştirirse tut, iyileştirmezse çıkar. Kat bazındaki farkları da raporla (iyileşme gürültü düzeyinde mi?). Karar yalnızca train CV ile verilir, test setine bakılmaz.
+- **Çıktılar:** baseline CV tablosu (ortalama ± std), bayraklı/bayraksız karşılaştırma tablosu
 
 ### Aşama 5 — Hiperparametre Optimizasyonu (`src/train.py`)
 - CV: `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`
@@ -193,7 +211,8 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 3. **Model Karşılaştırma:** metrik tablosu (en iyiler vurgulu), ROC/PR eğrileri, confusion matrix seçici, HPO öncesi/sonrası, en iyi parametreler
 4. **Kredi Risk Tahmini (ana demo):**
    - `st.form` ile başvuru formu: yaş, gelir, ev durumu, çalışma süresi, kredi amacı, kredi notu, tutar, faiz, geçmiş temerrüt, kredi geçmişi süresi
-   - `loan_percent_income` otomatik hesaplanır ve gösterilir
+   - `loan_percent_income` formda sorulmaz. Model girdisine sadece `loan_amnt` ve `person_income` gider, oranı pipeline'ın ilk adımı hesaplar. Ekranda gösterilen oran da aynı fonksiyondan gelir (Karar 1)
+   - Çalışma süresi zorunlu alan, bu yüzden eksiklik bayrağı (tutulursa) uygulamada hep 0 olur (Karar 2, raporda sınırlılık)
    - Doğrulama: yaş 18–100, çalışma süresi 0–60 ve yaştan makul, gelir > 0; hatalı girişte açık uyarı
    - Sonuç: temerrüt olasılığı (plotly gauge), risk seviyesi (Düşük/Orta/Yüksek renkli), seçilen eşiğe göre "Onay önerilir / Riskli" kararı
    - **Dört modelin tahmini yan yana**: aynı başvuruya her model ne diyor
@@ -223,7 +242,9 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 7. Hiperparametre optimizasyonu (arama uzayları, CV düzeni, en iyi parametreler, öncesi/sonrası)
 8. Sonuçlar ve karşılaştırma (tablo, ROC/PR, confusion matrix, eşik analizi, SHAP)
 9. Web uygulaması (mimari, sayfalar, ekran görüntüleri)
-10. Tartışma ve sınırlılıklar (veri kaynağının belirsizliği, dengesizlik, genellenebilirlik, olası iyileştirmeler)
+10. Tartışma ve sınırlılıklar (veri kaynağının belirsizliği, dengesizlik, genellenebilirlik, olası iyileştirmeler). EDA'dan gelen maddeler:
+    - Simüle veri izleri: A/B notunda hiç geçmiş temerrüt kaydı yok; `loan_percent_income` sütunu 429 satırda yalnızca temerrütlerde görülen sistematik sapma içeriyor (ham sütun kullanılmadı, Karar 1)
+    - Eksiklik bayrağı tutulursa: uygulamada çalışma süresi zorunlu olduğu için bayrak hep 0; model eğitimde öğrendiği "bilinmiyor" sinyalini kullanımda hiç görmez (Karar 2)
 11. Sonuç
 12. Kaynakça (veri seti, scikit-learn, XGBoost, SHAP vb.)
 
@@ -276,8 +297,9 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 10. **Bagging ile boosting farkı?** RF ağaçları bağımsız, paralel eğitir ve varyansı düşürür. XGBoost ağaçları sırayla, önceki hataları düzeltecek şekilde eğitir ve yanlılığı düşürür.
 11. **Eşiği neden değiştirdin?** 0.5 eşiği dengesiz veride azınlığı az yakalar. Bankada riskli krediyi kaçırmak daha pahalı olduğu için recall'u artıran eşik seçildi. Precision–recall ödünleşimini göster.
 12. **SHAP waterfall ne anlatıyor?** Bu başvuru için her özelliğin, ortalama tahminden bu kişinin tahminine olan katkısını gösterir.
-13. **`loan_percent_income` neden formda yok?** Tutar ve gelirden türetiliyor. Kullanıcıdan istemek tutarsız girişe yol açar, uygulama hesaplıyor.
+13. **`loan_percent_income` neden formda yok, neden ham sütunu kullanmadın?** Tutar ve gelirden türetiliyor; kullanıcıdan istemek tutarsız girişe yol açar. Ayrıca veri setindeki ham sütun 429 satırda hesaplananın ≈0,85 katı ve bu satırların hepsi temerrüt. Bu, hedefe bağlı bir iz (sızıntı): model bunu öğrenirse test skoru şişer ama uygulamada bu iz hiç oluşmaz. Bu yüzden oran pipeline'ın ilk adımında `loan_amnt / person_income` olarak hesaplanıyor; eğitimde ve uygulamada aynı kod.
 14. **Uygulama modeli nasıl kullanıyor?** Eğitimde kaydedilen tam pipeline (`joblib`) yükleniyor, form DataFrame'e çevrilip `predict_proba` çağrılıyor. Ön işleme pipeline'ın içinde olduğu için eğitimle birebir aynı.
+15. **Eksiklik bayrağı (`add_indicator`) nedir, neden sadece çalışma süresinde denedin?** Medyanla doldurmak "bu değer bilinmiyordu" bilgisini siler; bayrak bunu ayrı bir 0/1 sütunda korur. Çalışma süresi eksik olanlarda temerrüt %31,5, dolu olanlarda %21,5 (p ≈ 10⁻¹²), yani eksiklik bilgi taşıyor. Faiz oranında fark anlamlı değil (p = 0,10). Bayrağın tutulup tutulmayacağına train CV'deki ROC-AUC karar verir. Uygulamada alan zorunlu olduğu için bayrak hep 0.
 
 ## 8. Riskler ve önlemler
 
@@ -289,6 +311,7 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 | SHAP kurulum/uyumluluk sorunu | Yedek: permutation importance + özellik önemi grafiği |
 | Streamlit Cloud deploy başarısız | README'de ekran görüntüleri + GIF; lokal çalıştırma talimatı |
 | Veri kaynağı belirsiz / simüle olabilir | Raporda "Sınırlılıklar" bölümünde açıkça belirt |
+| Hedefe bağlı veri izi (`loan_percent_income`, 429 satır) | Ham sütun kullanılmaz, oran pipeline içinde yeniden hesaplanır (Karar 1) |
 
 ## 9. Teslim kontrol listesi
 
