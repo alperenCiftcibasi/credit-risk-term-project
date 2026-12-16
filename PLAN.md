@@ -76,6 +76,7 @@ credit-risk-term-project/
 │   ├── __init__.py
 │   ├── config.py           # yollar, RANDOM_STATE=42, sütun listeleri
 │   ├── download_data.py    # Kaggle'dan indirme + doğrulama (python -m src.download_data)
+│   ├── eda.py              # EDA tabloları + grafikleri (01_eda.ipynb ve Veri Keşfi sayfası kullanır)
 │   ├── data.py             # yükleme + kural tabanlı temizlik
 │   ├── preprocessing.py    # özel transformer'lar + ColumnTransformer
 │   ├── models.py           # 4 model + arama uzayları
