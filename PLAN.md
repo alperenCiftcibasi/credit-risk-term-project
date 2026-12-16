@@ -22,12 +22,8 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 
 - **Kaggle:** https://www.kaggle.com/datasets/laotse/credit-risk-dataset
 - **Dosya:** `credit_risk_dataset.csv` — ~32.581 satır, 12 sütun (11 özellik + hedef)
-- **Lisans:** Kaggle sayfasından kontrol et; CC0 ise CSV'yi repoya koy (≈1,8 MB), değilse indirme scripti yeterli.
-- **İndirme (makinede `~/.kaggle` hazır):**
-  ```python
-  import kagglehub
-  path = kagglehub.dataset_download("laotse/credit-risk-dataset")
-  ```
+- **Lisans:** ✅ Kaggle metadata'sından kontrol edildi: **CC0: Public Domain** → CSV repoda (`data/raw/`, 1,8 MB).
+- **İndirme:** `python -m src.download_data` (içeride `kagglehub.dataset_download("laotse/credit-risk-dataset")`; Kaggle kimliği `KAGGLE_API_TOKEN` ortam değişkeninden okunur). Ayrıntılar `data/README.md`'de.
 
 ### Sütunlar ve yapılacak işlem
 
@@ -56,17 +52,20 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 
 ## 3. Ortam ve repo yapısı
 
-- **Ortam:** WSL2 Ubuntu, Python 3.11, `python -m venv .venv`
-- **Kütüphaneler:** pandas, numpy, scikit-learn, xgboost, imbalanced-learn (SMOTE deneyi için), shap, matplotlib, seaborn, plotly, streamlit, joblib, kagglehub
-- Kurulumdan sonra `requirements.txt` içinde **sürümleri sabitle** (eğitimde kullanılan scikit-learn sürümü ile uygulamadaki aynı olmalı, yoksa `joblib` modeli açılmayabilir).
+- **Ortam:** Windows 11, Python 3.12, `C:\Python312\python.exe -m venv .venv` → `.venv\Scripts\activate` (Git Bash'te `source .venv/Scripts/activate`). Deploy hedefi Streamlit Cloud (Linux), bu yüzden kod ve bağımlılıklar her iki işletim sisteminde de çalışmalı; yollar her yerde `pathlib` ile kurulur.
+- **Kütüphaneler (`requirements.txt`, uygulama + eğitim):** pandas, numpy, scikit-learn, xgboost, imbalanced-learn (SMOTE deneyi için), shap, matplotlib, seaborn, plotly, streamlit, joblib, kagglehub
+- **Geliştirme araçları (`requirements-dev.txt`):** ilk satır `-r requirements.txt`, ardından pytest, ipykernel, nbconvert. Lokal kurulum tek komut: `pip install -r requirements-dev.txt`
+- **Sürümler sabit (`==`)** ve sadece doğrudan kullanılan paketler yazılı; `pip freeze` kullanılmaz (Windows'a özgü alt bağımlılıklar Linux'ta kurulmaz). Eğitimde kullanılan scikit-learn sürümü ile uygulamadaki aynı olmalı, yoksa `joblib` modeli açılmayabilir.
 
 ```
-kredi-risk-ml/
+credit-risk-term-project/
 ├── README.md
 ├── PLAN.md                 # bu dosya
 ├── CLAUDE.md               # Claude Code için kurallar
-├── requirements.txt
-├── .gitignore              # .venv, __pycache__, .ipynb_checkpoints
+├── requirements.txt        # uygulama + eğitim paketleri (sabit sürüm)
+├── requirements-dev.txt    # -r requirements.txt + pytest, ipykernel, nbconvert
+├── .gitignore              # .venv, __pycache__, .ipynb_checkpoints, kaggle.json
+├── .gitattributes          # ham CSV'nin satır sonları dönüştürülmez
 ├── data/
 │   ├── raw/credit_risk_dataset.csv
 │   └── README.md           # Kaggle linki + sütun açıklamaları
@@ -76,6 +75,7 @@ kredi-risk-ml/
 ├── src/
 │   ├── __init__.py
 │   ├── config.py           # yollar, RANDOM_STATE=42, sütun listeleri
+│   ├── download_data.py    # Kaggle'dan indirme + doğrulama (python -m src.download_data)
 │   ├── data.py             # yükleme + kural tabanlı temizlik
 │   ├── preprocessing.py    # özel transformer'lar + ColumnTransformer
 │   ├── models.py           # 4 model + arama uzayları
@@ -208,7 +208,7 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 - Proje adı, ad-soyad, öğrenci no, ders adı
 - 🔗 Canlı demo linki · 🔗 Kaggle veri seti linki
 - Kısa problem tanımı, sonuç tablosu (test metrikleri), 2–3 ekran görüntüsü
-- Kurulum: `pip install -r requirements.txt` → `python -m src.train` → `streamlit run app/Home.py`
+- Kurulum: `pip install -r requirements-dev.txt` (sadece uygulamayı çalıştırmak için `requirements.txt` yeterli) → `python -m src.train` → `streamlit run app/Home.py`
 - Proje yapısı, kullanılan yöntemler (madde madde)
 - **Yapay zeka araçları beyanı:** "Geliştirmede Claude / Claude Code kullanıldı; yöntem seçimleri ve kodun mantığı öğrenci tarafından anlaşılmış ve doğrulanmıştır."
 

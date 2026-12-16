@@ -1,0 +1,3 @@
+# Ham veri Kaggle'dan geldiği gibi, bayt bayt saklanır: Git satır sonlarını
+# (CRLF <-> LF) dönüştürmez. Böylece repodaki dosya indirilen dosyayla birebir aynıdır.
+data/raw/*.csv -text

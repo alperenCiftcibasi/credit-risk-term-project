@@ -7,10 +7,15 @@
 - Değerlendirmede 15 puan "teknik hakimiyet": öğrenci her yöntemi açıklayabilmeli. Her aşamanın sonunda ne yaptığını ve **neden** öyle yaptığını 3–5 maddede özetle. Alternatifi olan kararları (ör. imputation yöntemi) kısaca gerekçelendir.
 
 ## Ortam
-- WSL2 Ubuntu, Python 3.11, sanal ortam `.venv` (`source .venv/bin/activate`)
-- Veri: `data/raw/credit_risk_dataset.csv` (`kagglehub` ile indirilir; `~/.kaggle` hazır)
+- Windows 11, Python 3.12 (`C:\Python312\python.exe`), sanal ortam `.venv`
+  - Etkinleştirme: PowerShell'de `.venv\Scripts\activate`, Git Bash'te `source .venv/Scripts/activate`
+  - venv'i `C:\Python312\python.exe -m venv .venv` (ya da `py -3.12 -m venv .venv`) ile kur. Windows'ta çıplak `python3` MSYS2/MinGW Python'una gidiyor, onu kullanma.
+- Deploy hedefi Streamlit Community Cloud (Linux): kod ve `requirements.txt` hem Windows'ta hem Linux'ta çalışmalı.
+- Veri: `data/raw/credit_risk_dataset.csv` (`kagglehub` ile indirilir, lisans CC0 olduğu için repoda). Kaggle kimliği Windows'taki `KAGGLE_API_TOKEN` ortam değişkeninden okunuyor.
 
 ## Komutlar
+- Kurulum (uygulama + geliştirme araçları): `pip install -r requirements-dev.txt`
+- Veri indirme / doğrulama: `python -m src.download_data` (`--force` ile yeniden indirir)
 - Eğitim (tüm modeller + HPO + kayıt): `python -m src.train`
 - Değerlendirme / grafikler: `python -m src.evaluate`
 - Uygulama: `streamlit run app/Home.py`
@@ -21,11 +26,12 @@
 - Öğrenilen her dönüşüm (imputer, scaler, encoder) **sklearn `Pipeline` / `ColumnTransformer` içinde** olacak. Pipeline dışında `fit` yok. Test seti sadece final değerlendirmede bir kez kullanılır.
 - Model seçimi ve eşik seçimi train üzerindeki CV / out-of-fold tahminlerle yapılır, asla test setiyle yapılmaz.
 - Kaydedilen modeller ön işleme dahil tam pipeline'dır: `models/<ad>.joblib` (`compress=3`). Dosya başına **< 50 MB**.
-- Streamlit uygulaması **eğitim yapmaz**; `models/` ve `reports/figures/` altındakileri okur. Yollar `pathlib` ile `__file__`'a göre kurulur.
+- Streamlit uygulaması **eğitim yapmaz**; `models/` ve `reports/figures/` altındakileri okur.
+- Yollar **her yerde** `pathlib` ile `__file__`'a göre kurulur (ortak yollar `src/config.py`'de). Windows'a özgü yol yazımı (`\` ayracı, `C:\...` gibi mutlak yollar) kodda kullanılmaz.
 - İsimlendirme: kod, değişken ve dosya adları İngilizce. Docstring/yorumlar ve **tüm arayüz metinleri Türkçe**.
 - Grafikler `reports/figures/` altına PNG olarak kaydedilir, başlık ve eksen etiketleri Türkçe olur.
 - Notebook'lar çıktılarıyla birlikte kaydedilir. Ağır mantık `src/` içinde durur, notebook'lar oradan çağırır.
-- `requirements.txt` sürümleri sabit tutulur. Yeni paket eklenirse oraya da eklenir.
+- Paket sürümleri `==` ile sabit tutulur ve yalnızca **doğrudan kullanılan** paketler yazılır (`pip freeze` ile üretilmez; Windows'a özgü alt bağımlılıklar Linux kurulumunu bozar). Uygulama/eğitim paketleri `requirements.txt`'e, geliştirme araçları (pytest, ipykernel, nbconvert) `requirements-dev.txt`'e eklenir. `requirements-dev.txt` ilk satırda `-r requirements.txt` ile uygulama paketlerini de içerir.
 - Büyük veya üretilen gereksiz dosyalar (`.venv`, `__pycache__`, `.ipynb_checkpoints`) commit edilmez.
 
 ## Bitti tanımı (her aşama için)

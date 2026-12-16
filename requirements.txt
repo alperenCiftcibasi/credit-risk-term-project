@@ -1,0 +1,17 @@
+# Uygulama + eğitim bağımlılıkları (Streamlit Cloud bu dosyayı kurar).
+# Yalnızca doğrudan kullanılan paketler sabitlenir; alt bağımlılıkları pip çözer.
+# Bu sayede dosya hem Windows'ta hem Linux'ta (Streamlit Cloud) kurulabilir.
+# ÖNEMLİ: scikit-learn sürümü eğitim ile uygulamada aynı olmalı, yoksa
+# joblib ile kaydedilen pipeline açılmayabilir.
+pandas==3.1.2
+numpy==2.5.5
+scikit-learn==1.10.0
+xgboost==3.4.1
+imbalanced-learn==0.14.2
+shap==0.54.1
+matplotlib==3.11.2
+seaborn==0.13.2
+plotly==7.2.0
+streamlit==1.68.0
+joblib==1.6.0
+kagglehub==1.0.3
