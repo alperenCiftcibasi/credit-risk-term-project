@@ -6,6 +6,7 @@
 pandas==3.1.2
 numpy==2.5.5
 scikit-learn==1.10.0
+scipy==1.18.1  # HPO'da RandomizedSearchCV dağılımları (loguniform, randint, uniform)
 xgboost==3.4.1
 imbalanced-learn==0.14.2
 shap==0.54.1

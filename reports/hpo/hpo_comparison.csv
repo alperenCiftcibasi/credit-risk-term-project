@@ -1,0 +1,17 @@
+model,metric,baseline_mean,baseline_std,tuned_mean,tuned_std,gain,noise_std,folds_improved,verdict
+logreg,roc_auc,0.874013,0.005949,0.874786,0.006343,0.000773,0.006343,4,std'den küçük: gürültü düzeyinde
+logreg,average_precision,0.723719,0.015430,0.717614,0.016856,-0.006105,0.016856,0,std'den küçük: gürültü düzeyinde
+logreg,f1,0.628665,0.010797,0.628272,0.010778,-0.000393,0.010797,2,std'den küçük: gürültü düzeyinde
+logreg,recall,0.535097,0.012951,0.786243,0.011338,0.251146,0.012951,5,iyileşme (std'den büyük)
+knn,roc_auc,0.870051,0.005724,0.905770,0.004756,0.035719,0.005724,5,iyileşme (std'den büyük)
+knn,average_precision,0.752034,0.004616,0.839014,0.005515,0.086980,0.005515,5,iyileşme (std'den büyük)
+knn,f1,0.720929,0.007675,0.731400,0.008341,0.010471,0.008341,5,iyileşme (std'den büyük)
+knn,recall,0.621340,0.011874,0.597354,0.013896,-0.023986,0.013896,0,kötüleşme (std'den büyük)
+rf,roc_auc,0.929458,0.003115,0.936892,0.003162,0.007434,0.003162,5,iyileşme (std'den büyük)
+rf,average_precision,0.881534,0.003727,0.892225,0.004191,0.010691,0.004191,5,iyileşme (std'den büyük)
+rf,f1,0.824402,0.005323,0.827976,0.006662,0.003574,0.006662,5,std'den küçük: gürültü düzeyinde
+rf,recall,0.717108,0.007309,0.722046,0.008672,0.004938,0.008672,5,std'den küçük: gürültü düzeyinde
+xgb,roc_auc,0.946555,0.001961,0.948141,0.002315,0.001586,0.002315,4,std'den küçük: gürültü düzeyinde
+xgb,average_precision,0.902445,0.002596,0.904070,0.003207,0.001625,0.003207,4,std'den küçük: gürültü düzeyinde
+xgb,f1,0.829455,0.007171,0.814424,0.009049,-0.015031,0.009049,0,kötüleşme (std'den büyük)
+xgb,recall,0.738095,0.007662,0.792945,0.006122,0.054850,0.007662,5,iyileşme (std'den büyük)

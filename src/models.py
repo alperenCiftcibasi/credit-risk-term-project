@@ -17,11 +17,12 @@ from __future__ import annotations
 import numpy as np
 from imblearn.over_sampling import SMOTE
 from imblearn.pipeline import Pipeline as ImbPipeline
+from scipy.stats import loguniform, randint, uniform
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score, make_scorer, precision_score, recall_score
-from sklearn.model_selection import StratifiedKFold
+from sklearn.model_selection import GridSearchCV, RandomizedSearchCV, StratifiedKFold
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
@@ -106,6 +107,7 @@ def make_model_pipeline(
     use_missing_indicator: bool = USE_MISSING_INDICATOR,
     balancing: str = "none",
     y=None,
+    estimator=None,
 ):
     """Ön işleme + (gerekirse SMOTE) + model: CV'ye ve kayda giden tam pipeline.
 
@@ -121,11 +123,18 @@ def make_model_pipeline(
     ``balancing="weights"`` ve XGBoost: ``scale_pos_weight`` ``y``'den hesaplanır.
         CV'de ``y`` tüm train'dir; stratified katlarda her eğitim katının oranı aynıdır
         (bkz. ``src/baseline.py`` çıktısı), yani katın kendi oranıyla aynı sayı çıkar.
+
+    ``estimator``: verilirse varsayılan model yerine bu kullanılır (HPO'nun temel modeli).
     """
     if balancing not in BALANCING_METHODS:
         raise ValueError(f"Bilinmeyen dengeleme yöntemi: {balancing!r}; seçenekler: {BALANCING_METHODS}")
     kind = PREPROCESSOR_KIND[name]
     steps = list(PREPROCESSOR_FACTORIES[kind](use_missing_indicator=use_missing_indicator).steps)
+
+    if estimator is not None:
+        if balancing != "none":
+            raise ValueError("estimator verildiğinde dengeleme parametrelerle (arama uzayında) ayarlanır")
+        return Pipeline(steps + [("model", estimator)])
 
     if balancing == "smote":
         if kind == "tree":
@@ -174,3 +183,107 @@ METRIC_LABELS = {
     "precision": "Precision",
     "accuracy": "Accuracy",
 }
+
+
+# ---------------------------------------------------------------------------
+# Hiperparametre optimizasyonu (Aşama 5): arama uzayları
+# ---------------------------------------------------------------------------
+TUNED_MODELS = ("logreg", "knn", "rf", "xgb")
+
+# HPO skorları; en iyi aday ROC-AUC'ye göre seçilir (refit). Eşikli metrikler 0,5'te.
+HPO_SCORING = {k: SCORING[k] for k in ("roc_auc", "average_precision", "f1", "recall")}
+HPO_REFIT = "roc_auc"
+RANDOM_SEARCH_ITERATIONS = {"rf": 40, "xgb": 50}
+
+# LogReg: PLAN'daki C ızgarası. sklearn 1.10'da ``penalty`` kaldırıldı ve ``C`` kullanımdan
+# kalkıyor: ceza türü ``l1_ratio`` ile (0 = L2, 1 = L1), gücü ``alpha = 1/C`` ile verilir.
+# Arama ``alpha`` üzerinde yapılır; tablo ve grafiklerde ders/literatür alışkanlığıyla C gösterilir.
+LOGREG_C_GRID = (0.001, 0.01, 0.1, 1.0, 10.0, 100.0)
+LOGREG_ALPHA_GRID = tuple(round(1.0 / c, 6) for c in LOGREG_C_GRID)  # 1000, 100, 10, 1, 0.1, 0.01
+
+
+def make_tuning_estimator(name: str):
+    """HPO'da aranan parametrelerin dışındakiler sabit: tekrarlanabilirlik ve tek çekirdek."""
+    if name == "logreg":
+        # newton-cd-gram: hem L1 (l1_ratio=1) hem L2 (l1_ratio=0) çözer; n_samples >> n_features
+        # olduğu için uygun. (liblinear 1.10'da kullanımdan kalkıyor; sonuçlar aynı katta ±0,002.)
+        return LogisticRegression(solver="newton-cd-gram", random_state=RANDOM_STATE)
+    if name == "knn":
+        return KNeighborsClassifier(n_jobs=1)
+    if name == "rf":
+        return RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=1)
+    if name == "xgb":
+        return XGBClassifier(tree_method="hist", random_state=RANDOM_STATE, n_jobs=1)
+    raise ValueError(f"HPO yapılmayan model: {name!r}; seçenekler: {TUNED_MODELS}")
+
+
+def search_space(name: str, y=None) -> dict:
+    """PLAN.md §Aşama 5'teki arama uzayları (pipeline içinde olduğu için ``model__`` önekli).
+
+    XGBoost'un ``scale_pos_weight`` adayları: 1 (ağırlık yok) ve train'den negatif/pozitif.
+    """
+    if name == "logreg":
+        return {
+            "model__alpha": list(LOGREG_ALPHA_GRID),
+            "model__l1_ratio": [0.0, 1.0],
+            "model__class_weight": [None, "balanced"],
+        }
+    if name == "knn":
+        return {
+            "model__n_neighbors": [3, 5, 7, 11, 15, 21, 31],
+            "model__weights": ["uniform", "distance"],
+            "model__p": [1, 2],
+        }
+    if name == "rf":
+        return {
+            "model__n_estimators": [200, 300, 500],
+            "model__max_depth": [None, 10, 15, 20, 30],
+            "model__min_samples_split": [2, 5, 10],
+            "model__min_samples_leaf": [1, 2, 4],
+            "model__max_features": ["sqrt", "log2", 0.5],
+            "model__class_weight": [None, "balanced", "balanced_subsample"],
+        }
+    if name == "xgb":
+        if y is None:
+            raise ValueError("XGBoost arama uzayı için y gerekli (scale_pos_weight = negatif/pozitif)")
+        return {
+            "model__n_estimators": randint(200, 1001),         # 200–1000
+            "model__learning_rate": loguniform(0.01, 0.3),     # küçük değerler daha sık örneklenir
+            "model__max_depth": randint(3, 11),                # 3–10
+            "model__subsample": uniform(0.6, 0.4),             # 0,6–1,0 (uniform(loc, scale))
+            "model__colsample_bytree": uniform(0.6, 0.4),      # 0,6–1,0
+            "model__min_child_weight": randint(1, 11),         # 1–10
+            "model__gamma": uniform(0.0, 5.0),                 # 0–5
+            "model__reg_lambda": uniform(0.5, 4.5),            # 0,5–5
+            "model__scale_pos_weight": [1.0, negative_positive_ratio(y)],
+        }
+    raise ValueError(f"HPO yapılmayan model: {name!r}; seçenekler: {TUNED_MODELS}")
+
+
+def make_search(name: str, y, *, n_jobs: int = -1, verbose: int = 0):
+    """LogReg/KNN → GridSearchCV (küçük uzay, hepsi denenir); RF/XGBoost → RandomizedSearchCV.
+
+    - ``cv=make_cv()``: baseline ile AYNI 5 kat → öncesi/sonrası karşılaştırması eşleşik.
+    - ``refit="roc_auc"``: en iyi aday seçildikten sonra tüm train'e yeniden fit edilir
+      (``best_estimator_`` = kaydedilecek final pipeline).
+    - ``n_jobs=-1`` arama nesnesinde, model içinde ``n_jobs=1``: çekirdekler çakışmaz.
+    - Test seti burada YOK: arama yalnızca kendisine verilen (train) veriyi görür.
+    """
+    pipeline = make_model_pipeline(name, estimator=make_tuning_estimator(name))
+    common = {
+        "scoring": HPO_SCORING,
+        "refit": HPO_REFIT,
+        "cv": make_cv(),
+        "n_jobs": n_jobs,
+        "verbose": verbose,
+        "error_score": "raise",  # bir aday hata verirse sessizce NaN yazmak yerine dur
+    }
+    if name in ("logreg", "knn"):
+        return GridSearchCV(pipeline, search_space(name, y), **common)
+    return RandomizedSearchCV(
+        pipeline,
+        search_space(name, y),
+        n_iter=RANDOM_SEARCH_ITERATIONS[name],
+        random_state=RANDOM_STATE,
+        **common,
+    )

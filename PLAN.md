@@ -68,7 +68,7 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 ## 3. Ortam ve repo yapısı
 
 - **Ortam:** Windows 11, Python 3.12, `C:\Python312\python.exe -m venv .venv` → `.venv\Scripts\activate` (Git Bash'te `source .venv/Scripts/activate`). Deploy hedefi Streamlit Cloud (Linux), bu yüzden kod ve bağımlılıklar her iki işletim sisteminde de çalışmalı; yollar her yerde `pathlib` ile kurulur.
-- **Kütüphaneler (`requirements.txt`, uygulama + eğitim):** pandas, numpy, scikit-learn, xgboost, imbalanced-learn (SMOTE deneyi için), shap, matplotlib, seaborn, plotly, streamlit, joblib, kagglehub
+- **Kütüphaneler (`requirements.txt`, uygulama + eğitim):** pandas, numpy, scikit-learn, scipy (HPO dağılımları), xgboost, imbalanced-learn (SMOTE deneyi için), shap, matplotlib, seaborn, plotly, streamlit, joblib, kagglehub
 - **Geliştirme araçları (`requirements-dev.txt`):** ilk satır `-r requirements.txt`, ardından pytest, ipykernel, nbconvert. Lokal kurulum tek komut: `pip install -r requirements-dev.txt`
 - **Sürümler sabit (`==`)** ve sadece doğrudan kullanılan paketler yazılı; `pip freeze` kullanılmaz (Windows'a özgü alt bağımlılıklar Linux'ta kurulmaz). Eğitimde kullanılan scikit-learn sürümü ile uygulamadaki aynı olmalı, yoksa `joblib` modeli açılmayabilir.
 
@@ -97,13 +97,16 @@ credit-risk-term-project/
 │   ├── preprocessing.py    # özel transformer'lar + iki preprocessor (doğrusal / ağaç)
 │   ├── models.py           # 4 model + Dummy, dengeleme yöntemleri, CV düzeni (+ Aşama 5'te arama uzayları)
 │   ├── baseline.py         # Aşama 4 deneyleri: baseline CV, bayrak, dengesizlik (python -m src.baseline)
-│   ├── train.py            # CV, HPO, eşik seçimi, modelleri kaydetme
+│   ├── train.py            # HPO, OOF eşik seçimi, modelleri kaydetme (python -m src.train)
+│   ├── hpo_report.py       # Aşama 5 tabloları + grafikleri (python -m src.hpo_report)
 │   └── evaluate.py         # metrikler, grafikler, metrics.json
 ├── models/                 # *.joblib (tam pipeline), metrics.json, best_params.json, threshold.json
 ├── reports/
 │   ├── figures/            # tüm png grafikler
 │   ├── cleaning_log.json   # kural kural silinen satırlar + split özeti (rapora girer)
 │   ├── baseline_cv.csv     # Aşama 4 tabloları (+ *_folds.csv, missing_indicator_cv, overfitting_cv, imbalance_cv)
+│   ├── hpo/                # Aşama 5: <model>_cv_results.csv, hpo_comparison.csv, top10.md, oof_probabilities.csv
+│   ├── logs/hpo.log        # HPO ilerleme günlüğü
 │   └── rapor.pdf
 ├── app/
 │   ├── Home.py             # Streamlit giriş sayfası
@@ -117,6 +120,7 @@ credit-risk-term-project/
     ├── test_data.py        # temizlik sayıları, stratified split
     ├── test_preprocessing.py  # sızıntı, NaN, tek satır, bilinmeyen kategori, joblib
     ├── test_models.py      # model pipeline'ları, SMOTE yalnızca fit'te, sınıf ağırlıkları, CV katları
+    ├── test_train.py       # arama bütçeleri/uzayları, cv_results tablosu, eşik hesabı
     └── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
 ```
 
@@ -232,15 +236,48 @@ Dört farklı öğrenme yaklaşımı + taban çizgisi:
 
 | Model | Yöntem | Arama uzayı |
 |---|---|---|
-| LogReg | `GridSearchCV` | `C`: [0.001, 0.01, 0.1, 1, 10, 100]; `penalty`: [l1, l2] (`solver="liblinear"`); `class_weight`: [None, balanced] |
+| LogReg | `GridSearchCV` | `alpha` (= 1/C): [1000, 100, 10, 1, 0.1, 0.01], yani C: [0.001, 0.01, 0.1, 1, 10, 100]; `l1_ratio`: [0 (L2), 1 (L1)]; `class_weight`: [None, balanced]; `solver="newton-cd-gram"` |
 | KNN | `GridSearchCV` | `n_neighbors`: [3, 5, 7, 11, 15, 21, 31]; `weights`: [uniform, distance]; `p`: [1, 2] |
 | RF | `RandomizedSearchCV` (n_iter=40) | `n_estimators`: [200, 300, 500]; `max_depth`: [None, 10, 15, 20, 30]; `min_samples_split`: [2, 5, 10]; `min_samples_leaf`: [1, 2, 4]; `max_features`: [sqrt, log2, 0.5]; `class_weight`: [None, balanced, balanced_subsample] |
 | XGBoost | `RandomizedSearchCV` (n_iter=50) | `n_estimators`: 200–1000; `learning_rate`: loguniform(0.01, 0.3); `max_depth`: 3–10; `subsample`: 0.6–1.0; `colsample_bytree`: 0.6–1.0; `min_child_weight`: 1–10; `gamma`: 0–5; `reg_lambda`: 0.5–5; `scale_pos_weight`: [1, neg/pos]; `tree_method="hist"` |
 
+- **sklearn 1.10 API notu:** `LogisticRegression`'da `penalty` kaldırıldı (ceza türü → `l1_ratio`), `C` ve `solver="liblinear"` kullanımdan kalkıyor (güç → `alpha = 1/C`). Arama aynı 24 aday üzerinde `alpha`/`l1_ratio` ile yapılır; tablo ve grafiklerde ders/literatürdeki gibi C gösterilir. (Aynı katta liblinear ile fark ≤ 0,002 AUC.)
+- XGBoost `scale_pos_weight` adayı train'den negatif/pozitif (3,57); dağılımlar `scipy.stats` (`loguniform`, `randint`, `uniform`), `RandomizedSearchCV(random_state=42)`.
 - Opsiyonel bonus: XGBoost için Optuna ile aynı bütçede arama yapıp RandomizedSearch ile karşılaştır.
 - **Eşik seçimi:** En iyi parametrelerle train üzerinde `cross_val_predict(method="predict_proba")` ile out-of-fold olasılıklar al. F1'i (ya da recall'u daha önemseyen F2'yi) maksimize eden eşiği seç. Eşik **test setinde seçilmez**.
 - Her final pipeline'ı tüm train verisiyle yeniden eğit ve `models/<model>.joblib` olarak kaydet (`compress=3`). **RF dosyası 50 MB'ı geçerse** `max_depth` sınırla veya `n_estimators` düşür (GitHub ve Streamlit Cloud sınırları).
-- **Çıktılar:** `models/*.joblib`, `models/best_params.json`, `models/threshold.json`, `models/cv_results.csv`, HPO öncesi/sonrası tablosu
+- **Çıktılar:** `models/*.joblib`, `models/best_params.json`, `models/threshold.json`, `reports/hpo/<model>_cv_results.csv`, `reports/hpo/hpo_comparison.csv` (HPO öncesi/sonrası), `reports/hpo/top10.md` (RF/XGBoost en iyi 10), `reports/hpo/oof_probabilities.csv`, LogReg L1 katsayı kontrolü (`reports/hpo/logreg_l1_*.csv`), grafikler `reports/figures/hpo_*.png` ve `threshold_curve_<model>.png`, ilerleme günlüğü `reports/logs/hpo.log`
+- Komutlar: `python -m src.train` (HPO + eşik + kayıt, ≈ 10 dk), `python -m src.hpo_report` (tablolar/grafikler, HPO'yu yeniden çalıştırmaz)
+- **Durum:** ✅ tamamlandı (710 arama fiti + 4 refit + 20 OOF fiti, 548 sn). Testler: `tests/test_train.py`, `tests/test_smoke.py`.
+
+#### Aşama 5 sonuçları (17 Aralık 2026)
+
+**HPO öncesi/sonrası** (CV, aynı 5 kat, ortalama ± std; kural: |kazanç| ≤ max(std) ise gürültü düzeyinde):
+
+| Model | En iyi parametreler | ROC-AUC baseline → tuned | Kazanç | PR-AUC baseline → tuned |
+|---|---|---|---|---|
+| LogReg | C = 0,1, L1, balanced | 0,874 ± 0,006 → 0,875 ± 0,006 | +0,001 (gürültü) | 0,724 → 0,718 (gürültü) |
+| KNN | k = 31, distance, p = 1 | 0,870 ± 0,006 → 0,906 ± 0,005 | **+0,036** (5/5 kat) | 0,752 → 0,839 |
+| RF | 300 ağaç, max_depth 30, leaf 1, split 5, max_features 0,5, balanced_subsample | 0,929 ± 0,003 → 0,937 ± 0,003 | **+0,007** (5/5 kat) | 0,882 → 0,892 |
+| XGBoost | 995 ağaç, lr 0,027, derinlik 7, spw 3,57, gamma 3,1, λ 4,1 | 0,947 ± 0,002 → **0,948 ± 0,002** | +0,002 (gürültü) | 0,902 → 0,904 (gürültü) |
+
+- Varsayılanı zaten iyi olan modellerde (LogReg, XGBoost) kazanç std'nin altında; asıl kazanç varsayılanı kötü olan KNN'de (k = 5 → 31) ve RF'de (max_features sqrt → 0,5).
+- 0,5 eşiğindeki F1/recall değişimleri çoğunlukla sınıf ağırlığından gelir, daha iyi sıralamadan değil: LogReg recall 0,535 → 0,786 (ROC-AUC aynı), XGBoost recall +0,055 ama F1 −0,015 (`scale_pos_weight` seçildi). Bu yüzden F1/recall eşik seçiminden sonra karşılaştırılmalı.
+- Sınırdaki değerler: KNN'de en iyi k ızgaranın üst sınırı (31) ve eğri hâlâ hafif yükseliyor; XGBoost'ta en iyi iki aday ≈ 1000 ağaç. Daha geniş uzay biraz daha iyi sonuç verebilir; uzaylar PLAN'daki gibi bırakıldı.
+- **L1 kanıtı:** en iyi C = 0,1'de L1 19 katsayının 4'ünü tam 0 yapıyor (`person_age`, `home_ownership_MORTGAGE`, `home_ownership_OTHER`, `loan_intent_PERSONAL`), L2'de 0/19. C küçüldükçe sıfır sayısı artıyor: 0,001 → 16, 0,01 → 9, 0,1 → 4, 1 → 2, 10 → 1, 100 → 0.
+- Model dosyaları: LogReg < 0,01 MB, KNN 0,75 MB, RF 19,9 MB, XGBoost 0,8 MB → 50 MB önlemi gerekmedi.
+
+**Eşikler** (train OOF, F1-maks seçildi; F2 bilgi amaçlı):
+
+| Model | 0,5'te P / R / F1 | F1-maks eşik → P / R / F1 | F2-maks eşik → P / R |
+|---|---|---|---|
+| LogReg | 0,523 / 0,786 / 0,628 | 0,66 → 0,656 / 0,668 / 0,662 | 0,40 → 0,459 / 0,849 |
+| KNN | 0,943 / 0,597 / 0,732 | 0,37 → 0,848 / 0,695 / 0,764 | 0,22 → 0,647 / 0,792 |
+| RF | 0,970 / 0,722 / 0,828 | 0,46 → 0,957 / 0,731 / 0,829 | 0,20 → 0,669 / 0,841 |
+| XGBoost | 0,837 / 0,793 / 0,814 | 0,69 → 0,955 / 0,740 / 0,834 | 0,34 → 0,671 / 0,862 |
+
+- Sınıf ağırlıklı modellerde F1 eşiği 0,5'in **üstüne** çıkıyor (LogReg 0,66, XGBoost 0,69): ağırlıklar olasılıkları yukarı kaydırıyor (ortalama OOF olasılığı LogReg 0,38, XGBoost 0,29; gerçek temerrüt oranı 0,22), eşik bunu geri alıyor. Ağırlıksız KNN'de eşik 0,5'in altında.
+- Bu olasılıklar kalibre değil; uygulamada "temerrüt olasılığı" diye gösterilecekse Aşama 6'da kalibrasyon eğrisine bakılmalı.
 
 ### Aşama 6 — Değerlendirme ve Karşılaştırma (`src/evaluate.py`, `notebooks/02_modeling.ipynb`)
 Test seti üzerinde, her model için:
@@ -300,6 +337,7 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
     - Simüle veri izleri: A/B notunda hiç geçmiş temerrüt kaydı yok; `loan_percent_income` sütunu 429 satırda yalnızca temerrütlerde görülen sistematik sapma içeriyor (ham sütun kullanılmadı, Karar 1)
     - Eksiklik bayrağı: EDA'da çalışma süresi eksikliği temerrütle ilişkiliydi, ama CV'de ROC-AUC'ye katkısı gürültü düzeyinde kaldı ve bayrak kaldırıldı (Karar 3). Bu bilgi modelde yok; uygulamada alan zorunlu olduğu için kullanımda zaten oluşmaz
     - Dengesizlik: SMOTE denendi, kullanılmadı (Karar 4); one-hot sütunlarda gerçek dışı kesirli örnekler üretir. SMOTENC gibi kategori duyarlı yöntemler denenmedi
+    - HPO iyimserliği: aynı 5 CV katı hem hiperparametre seçmek hem skoru raporlamak için kullanıldı. Seçilen aday katlardaki şansa da uyum sağlamış olabilir; bu yüzden tuned CV skorları (ve OOF ile seçilen eşikler) hafif iyimserdir. Tarafsız tahmin Aşama 6'daki tek seferlik test seti sonucudur (iç içe CV daha temiz ama 5 kat daha pahalı)
 11. Sonuç
 12. Kaynakça (veri seti, scikit-learn, XGBoost, SHAP vb.)
 
@@ -358,13 +396,18 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 16. **SMOTE neden LogReg'de recall'u artırdı da XGBoost'ta artırmadı?** LogReg'in tek bir doğrusal sınırı var; sınıfları dengelemek sabit terimi kaydırır, tüm olasılıklar yükselir, 0,5 eşiğinde recall artar (0,54 → 0,79). XGBoost esnek: SMOTE'un sentetik temerrütleri zaten temerrüt olan bölgelere düşüyor, model orayı zaten ayırıyordu. Kaçırılan temerrütler "temiz görünen" müşterilerin arasında; SMOTE oraya örnek eklemez. `scale_pos_weight` ise her temerrüdün hatasını pahalı sayar, recall'u artıran o.
 17. **Dengeleme ROC-AUC'yi neden değiştirmedi?** ROC-AUC tüm eşiklerdeki sıralama kalitesini ölçer. Dengeleme olasılıkları yukarı kaydırır ama kimin daha riskli olduğu sırasını pek değiştirmez. Değişen, sabit 0,5 eşiğindeki recall/precision dengesidir; aynı etkiyi eşik seçimiyle de elde ederiz.
 18. **RF'nin train AUC'si neden 1,0? Bu aşırı öğrenme mi?** Varsayılan RF ağaçları sınırsız derinlikte büyür ve her yaprakta tek örnek kalabilir; ağaç eğitim örneklerini ezberler. Önemli olan doğrulama skoru (0,929) ve train–doğrulama açığı (0,071). HPO'da `max_depth` ve `min_samples_leaf` bu açığı kapatmak için aranır.
+19. **L1 neden katsayıyı tam sıfır yapar, L2 yapmaz?** L1 cezası |w|'nin türevi sıfır dışında sabit (±1): küçük bir katsayının kaybı düşürmeye katkısı cezadan azsa optimum tam 0'da kalır (coordinate descent'te "soft-thresholding"). L2 cezası w² sıfıra yaklaştıkça zayıflar, katsayıyı küçültür ama sıfırlamaz. Projede C = 0,1'de L1 4/19 katsayıyı sıfırladı, L2 hiçbirini. Sıfırlananlardan ikisi ev sahipliği one-hot'ları: dört kategori birlikte sabit terimle aynı bilgiyi taşıdığı için L1 ikisini "referans" yapıp atıyor.
+20. **Eşiği neden OOF tahminlerinde seçtin?** Eğitimde kullanılan veride tahmin yapılırsa model o satırları "görmüştür", olasılıklar fazla emin çıkar ve eşik yanlış yere düşer. `cross_val_predict` her satırı, o satırı görmemiş katın modeliyle tahmin eder; eşik böylece yeni veriye benzer olasılıklarla seçilir. Test seti hâlâ dokunulmamış kalır.
+21. **F1 ve F2 eşiği neden farklı?** F_β'da recall β² kat ağırlık alır. F2'de recall 4 kat önemli, bu yüzden daha düşük eşik seçer: daha çok başvuru "riskli" işaretlenir, recall artar, precision düşer (XGBoost: F1 eşiği 0,69 → R 0,740; F2 eşiği 0,34 → R 0,862). Hangisinin seçileceği iş kararı: kaçırılan temerrüt mü, reddedilen iyi müşteri mi daha pahalı?
+22. **Tuned CV skoru neden iyimser?** 50 adaydan en iyisini aynı 5 katın ortalamasıyla seçtik; seçilen aday biraz da o katlardaki şansa uymuş olabilir (seçim yanlılığı). Tarafsız tahmin hiç dokunulmamış test seti (Aşama 6) ya da iç içe CV ile alınır.
+23. **Neden bazı eşikler 0,5'in üstünde?** Sınıf ağırlığı (`balanced`, `scale_pos_weight`) azınlık hatalarını pahalı saydığı için olasılıkları yukarı kaydırır. F1'i en iyi dengeleyen kesim noktası da yukarı kayar; eşik bu kaymayı geri alır.
 
 ## 8. Riskler ve önlemler
 
 | Risk | Önlem |
 |---|---|
 | Final haftası, zaman darlığı | 24 Ara tampon günü; kesilecekler listesi (§5) |
-| RF modeli çok büyük (>100 MB GitHub limiti) | `compress=3`, `max_depth` sınırı, boyutu kontrol et |
+| RF modeli çok büyük (>100 MB GitHub limiti) | `compress=3`, `max_depth` sınırı, boyutu kontrol et (Aşama 5: 19,9 MB, sınırın altında) |
 | scikit-learn sürüm uyuşmazlığı → model açılmaz | `requirements.txt`'te sürümleri sabitle |
 | SHAP kurulum/uyumluluk sorunu | Yedek: permutation importance + özellik önemi grafiği |
 | Streamlit Cloud deploy başarısız | README'de ekran görüntüleri + GIF; lokal çalıştırma talimatı |

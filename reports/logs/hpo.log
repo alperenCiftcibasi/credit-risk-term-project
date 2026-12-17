@@ -1,0 +1,24 @@
+14:35:31 | Aşama 5 HPO: 25927 train satırı, modeller ['logreg', 'knn', 'rf', 'xgb']. Arama 710 fit + 4 refit + 20 OOF fit
+14:35:31 | [1/4] Lojistik Regresyon
+14:35:31 | Lojistik Regresyon: GridSearchCV, 24 aday × 5 kat = 120 fit başlıyor
+14:35:41 | Lojistik Regresyon: arama bitti (10 sn). En iyi CV ROC-AUC 0,8748 ± 0,0057 | {'alpha': 10.0, 'class_weight': 'balanced', 'l1_ratio': 1.0}
+14:35:42 | LogReg katsayıları (C = 0.1, class_weight = balanced): L1'de 4/19 katsayı tam 0, L2'de 0/19
+14:35:43 | L1 sıfır katsayı yolu (C: sıfır sayısı): 0.001: 16, 0.01: 9, 0.1: 4, 1: 2, 10: 1, 100: 0
+14:35:43 | Kaydedildi: models/logreg.joblib (0.00 MB)
+14:35:43 | Eşik (OOF): F1-maks 0,66 → F1 0,6621, recall 0,6684 | F2-maks 0,40 | 0,5'te F1 0,6282
+14:35:43 | [2/4] KNN
+14:35:43 | KNN: GridSearchCV, 28 aday × 5 kat = 140 fit başlıyor
+14:36:57 | KNN: arama bitti (74 sn). En iyi CV ROC-AUC 0,9058 ± 0,0043 | {'n_neighbors': 31, 'p': 1, 'weights': 'distance'}
+14:36:57 | Kaydedildi: models/knn.joblib (0.75 MB)
+14:36:59 | Eşik (OOF): F1-maks 0,37 → F1 0,7638, recall 0,6947 | F2-maks 0,22 | 0,5'te F1 0,7315
+14:36:59 | [3/4] Random Forest
+14:36:59 | Random Forest: RandomizedSearchCV, 40 aday × 5 kat = 200 fit başlıyor
+14:42:47 | Random Forest: arama bitti (347 sn). En iyi CV ROC-AUC 0,9369 ± 0,0028 | {'n_estimators': 300, 'min_samples_split': 5, 'min_samples_leaf': 1, 'max_features': 0.5, 'max_depth': 30, 'class_weight': 'balanced_subsample'}
+14:42:49 | Kaydedildi: models/rf.joblib (19.94 MB)
+14:43:03 | Eşik (OOF): F1-maks 0,46 → F1 0,8290, recall 0,7312 | F2-maks 0,20 | 0,5'te F1 0,8280
+14:43:03 | [4/4] XGBoost
+14:43:03 | XGBoost: RandomizedSearchCV, 50 aday × 5 kat = 250 fit başlıyor
+14:44:35 | XGBoost: arama bitti (92 sn). En iyi CV ROC-AUC 0,9481 ± 0,0021 | {'colsample_bytree': 0.9521871356061031, 'gamma': 3.1217702406689662, 'learning_rate': 0.02733296850684206, 'max_depth': 7, 'min_child_weight': 6, 'n_estimators': 995, 'reg_lambda': 4.116524346046015, 'scale_pos_weight': 3.572663139329806, 'subsample': 0.7666039791481465}
+14:44:35 | Kaydedildi: models/xgb.joblib (0.81 MB)
+14:44:39 | Eşik (OOF): F1-maks 0,69 → F1 0,8341, recall 0,7404 | F2-maks 0,34 | 0,5'te F1 0,8143
+14:44:39 | Bitti: 548 sn. En iyi model (CV ROC-AUC): XGBoost

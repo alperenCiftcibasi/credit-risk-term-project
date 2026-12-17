@@ -18,7 +18,8 @@
 - Veri indirme / doğrulama: `python -m src.download_data` (`--force` ile yeniden indirir)
 - Temizlik + split özeti (`reports/cleaning_log.json` yazar): `python -m src.data`
 - Baseline CV + bayrak/dengesizlik deneyleri (`reports/*_cv.csv`, boxplot): `python -m src.baseline`
-- Eğitim (tüm modeller + HPO + kayıt): `python -m src.train`
+- Eğitim (tüm modeller + HPO + kayıt, ≈ 10 dk, ilerleme `reports/logs/hpo.log`): `python -m src.train`
+- HPO tabloları/grafikleri (yeniden eğitmeden): `python -m src.hpo_report`
 - Değerlendirme / grafikler: `python -m src.evaluate`
 - Uygulama: `streamlit run app/Home.py`
 - Test: `pytest -q`
