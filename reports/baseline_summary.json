@@ -1,0 +1,24 @@
+{
+  "train_rows": 25927,
+  "cv": {
+    "n_splits": 5,
+    "shuffle": true,
+    "random_state": 42
+  },
+  "threshold_for_f1_recall_precision": 0.5,
+  "missing_indicator": {
+    "use": false,
+    "reason": "ROC-AUC farkı 3/4 modelde pozitif, 0/4 modelde kat std'sini aşıyor (en büyük |fark| 0,0010, en küçük std 0,0020). Bayrak kaldırıldı: iyileşme tutarlı değil ya da gürültü düzeyinde."
+  },
+  "scale_pos_weight": {
+    "train": 3.5727,
+    "per_fold_train": [
+      3.5725,
+      3.5725,
+      3.5728,
+      3.5728,
+      3.5728
+    ]
+  },
+  "best_baseline_by_val_roc_auc": "xgb"
+}

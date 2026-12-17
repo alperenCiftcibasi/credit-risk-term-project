@@ -32,7 +32,7 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 | `person_age` | Yaş | sayısal | >100 olan satırlar hatalı → çıkar |
 | `person_income` | Yıllık gelir | sayısal | Çok çarpık → LogReg/KNN için `log1p` |
 | `person_home_ownership` | Ev durumu (RENT/OWN/MORTGAGE/OTHER) | kategorik | One-hot |
-| `person_emp_length` | Çalışma süresi (yıl) | sayısal | Eksik → medyan; >60 hatalı → çıkar; eksiklik bayrağı (`add_indicator`) **Aşama 4'te CV ile denenir** |
+| `person_emp_length` | Çalışma süresi (yıl) | sayısal | Eksik → medyan; >60 hatalı → çıkar; eksiklik bayrağı Aşama 4'te denendi, **kaldırıldı** (Karar 3) |
 | `loan_intent` | Kredi amacı (EDUCATION, MEDICAL, VENTURE, PERSONAL, DEBTCONSOLIDATION, HOMEIMPROVEMENT) | kategorik | One-hot |
 | `loan_grade` | Bankanın kredi notu (A en iyi … G en kötü) | sıralı | `OrdinalEncoder` (A<B<…<G) |
 | `loan_amnt` | Kredi tutarı | sayısal | — |
@@ -63,6 +63,7 @@ Bir bankaya kredi başvurusu yapan kişinin, krediyi **geri ödeyememe (temerrü
 - `person_emp_length`: eksik olanlarda temerrüt %31,5 (n = 895), dolu olanlarda %21,5 → fark +10,0 puan, iki oran z-testi z = 7,12, p ≈ 1·10⁻¹². Fark aynı kredi notu içinde de sürüyor (ör. A: %20,2'ye karşı %9,6). **Fark belirgin → Aşama 4 baseline CV'de bayraklı/bayraksız denenir, ROC-AUC'yi iyileştirirse tutulur.**
 - `loan_int_rate`: eksik %20,7, dolu %21,9 → fark −1,3 puan, z = −1,63, p = 0,10. **Fark belirgin değil → bayrak eklenmez.**
 - Sınırlılık (rapora yazılacak): uygulamada çalışma süresi zorunlu alan, bu yüzden bayrak kullanımda **hep 0** olur. Model eğitimde gördüğü "çalışma süresi bilinmiyor" sinyalini uygulamada hiç kullanmaz.
+- **Sonuç (Aşama 4):** bayrak ROC-AUC'yi hiçbir modelde kat std'sinin üstünde iyileştirmedi → kaldırıldı (bkz. Aşama 4, Karar 3). Yukarıdaki sınırlılık bu yüzden geçerli değil.
 
 ## 3. Ortam ve repo yapısı
 
@@ -94,13 +95,15 @@ credit-risk-term-project/
 │   ├── eda.py              # EDA tabloları + grafikleri (01_eda.ipynb ve Veri Keşfi sayfası kullanır)
 │   ├── data.py             # yükleme + kural tabanlı temizlik + split (python -m src.data)
 │   ├── preprocessing.py    # özel transformer'lar + iki preprocessor (doğrusal / ağaç)
-│   ├── models.py           # 4 model + arama uzayları
+│   ├── models.py           # 4 model + Dummy, dengeleme yöntemleri, CV düzeni (+ Aşama 5'te arama uzayları)
+│   ├── baseline.py         # Aşama 4 deneyleri: baseline CV, bayrak, dengesizlik (python -m src.baseline)
 │   ├── train.py            # CV, HPO, eşik seçimi, modelleri kaydetme
 │   └── evaluate.py         # metrikler, grafikler, metrics.json
 ├── models/                 # *.joblib (tam pipeline), metrics.json, best_params.json, threshold.json
 ├── reports/
 │   ├── figures/            # tüm png grafikler
 │   ├── cleaning_log.json   # kural kural silinen satırlar + split özeti (rapora girer)
+│   ├── baseline_cv.csv     # Aşama 4 tabloları (+ *_folds.csv, missing_indicator_cv, overfitting_cv, imbalance_cv)
 │   └── rapor.pdf
 ├── app/
 │   ├── Home.py             # Streamlit giriş sayfası
@@ -113,6 +116,7 @@ credit-risk-term-project/
     ├── conftest.py         # ortak fixture'lar (temiz split, form satırı)
     ├── test_data.py        # temizlik sayıları, stratified split
     ├── test_preprocessing.py  # sızıntı, NaN, tek satır, bilinmeyen kategori, joblib
+    ├── test_models.py      # model pipeline'ları, SMOTE yalnızca fit'te, sınıf ağırlıkları, CV katları
     └── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
 ```
 
@@ -153,7 +157,7 @@ credit-risk-term-project/
 - **İlk adım:** `LoanPercentIncomeAdder` (küçük transformer): ham `loan_percent_income` girdide varsa düşürür, `loan_amnt / person_income` olarak yeniden hesaplar (yuvarlamasız). Durumsuzdur, veriden bir şey öğrenmez. Uygulama da oranı ekranda göstermek için aynı fonksiyonu (`compute_loan_percent_income`) çağırır (Karar 1).
 - `GradeMedianImputer` (özel transformer): `loan_int_rate` eksiklerini train'deki aynı `loan_grade` grubunun medyanıyla doldurur. Faiz oranı nota bağlı olduğu için genel medyandan daha doğru (EDA: hata 0,79 puana karşı genel medyanda 2,69). Görülmemiş/eksik not ya da train'de tamamen boş not grubu → genel medyan. Eksiklik bayrağı yok.
 - Özel transformer'lar `src/preprocessing.py`'de (joblib modeli Streamlit'te açabilsin), ikisi de `get_feature_names_out` destekler. Çıktı sütun sırası fit'teki sıraya sabitlenir.
-- `person_emp_length` → `SimpleImputer(strategy="median")`. Bayrak ayrı bir `MissingIndicator(features="all")` adımıyla eklenir (`add_indicator` yerine: doğrusal preprocessor'da bayrak ölçeklenmesin, 0/1 kalsın; eğitim katında hiç eksik olmasa da sütun üretilsin). Preprocessor fonksiyonlarına `emp_missing_indicator: bool` parametresiyle verilir; açık/kapalı kararı Aşama 4'te (Karar 2)
+- `person_emp_length` → `SimpleImputer(strategy="median")`. Bayrak ayrı bir `MissingIndicator(features="all")` adımıyla eklenir (`add_indicator` yerine: doğrusal preprocessor'da bayrak ölçeklenmesin, 0/1 kalsın; eğitim katında hiç eksik olmasa da sütun üretilsin). Preprocessor fonksiyonlarına `use_missing_indicator: bool` parametresiyle verilir; varsayılanı `src/config.py`'deki `USE_MISSING_INDICATOR` (Aşama 4 kararı: `False`, Karar 3)
 - `cb_person_default_on_file` → 0/1
 - `loan_grade` → `OrdinalEncoder(categories=[["A","B","C","D","E","F","G"]])`
 - `person_home_ownership`, `loan_intent` → `OneHotEncoder(handle_unknown="ignore")`
@@ -162,7 +166,7 @@ credit-risk-term-project/
 - **Çıktılar:** `preprocessing.py`, dönüşüm sonrası özellik isimleri (`get_feature_names_out`)
 - **Durum:** ✅ tamamlandı. `python -m src.data` → `reports/cleaning_log.json` (32.581 → 32.409 satır; 165 tekrar + 5 yaş + 2 çalışma süresi; yaş − 14 kuralı ek satır yakalamadı). Train 25.927 / test 6.482, temerrüt oranı %21,87 / %21,88. Her iki preprocessor 19 sütun üretir (bayrakla 20). Testler: `tests/test_data.py`, `tests/test_preprocessing.py`.
 
-### Aşama 4 — Modeller (`src/models.py`)
+### Aşama 4 — Modeller (`src/models.py`, `src/baseline.py`)
 Dört farklı öğrenme yaklaşımı + taban çizgisi:
 
 | Model | Yaklaşım | Neden |
@@ -173,11 +177,53 @@ Dört farklı öğrenme yaklaşımı + taban çizgisi:
 | `RandomForestClassifier` | Bagging topluluğu | Doğrusal olmayan ilişkiler, özellik önemleri |
 | `XGBClassifier` | Boosting topluluğu | Tablo verisinde genelde en güçlü |
 
-- **Dengesizlik:** Varsayılan çözüm sınıf ağırlıkları: LogReg/RF'de `class_weight="balanced"`, XGBoost'ta `scale_pos_weight = negatif/pozitif`. KNN'de ağırlık yok, eşik ayarıyla telafi edilir.
-- **Ek deney (opsiyonel, +puan):** `imblearn.pipeline.Pipeline` ile SMOTE. Yalnızca eğitim katlarına uygulanır; sonucu class_weight ile karşılaştır.
-- **Baseline adımı:** Her modeli varsayılan parametrelerle `StratifiedKFold(5)` CV'de çalıştır. Bu tablo, "HPO öncesi" sütunu olur.
-- **Eksiklik bayrağı deneyi (Karar 2):** Baseline CV'yi `person_emp_length` bayrağı açık ve kapalı olarak, aynı katlarla tekrarla. Bayrak ROC-AUC'yi iyileştirirse tut, iyileştirmezse çıkar. Kat bazındaki farkları da raporla (iyileşme gürültü düzeyinde mi?). Karar yalnızca train CV ile verilir, test setine bakılmaz.
-- **Çıktılar:** baseline CV tablosu (ortalama ± std), bayraklı/bayraksız karşılaştırma tablosu
+- **Dengesizlik:** Varsayılan çözüm sınıf ağırlıkları: LogReg/RF'de `class_weight="balanced"`, XGBoost'ta `scale_pos_weight = negatif/pozitif`. KNN'de ağırlık yok, eşik ayarıyla telafi edilir. Aşama 4 deneyi bu varsayılanı destekledi (Karar 4); Aşama 5'ten itibaren geçerli. Baseline ise dengelemesiz çalışır.
+- **Dengesizlik deneyi (yapıldı):** LogReg ve XGBoost için, diğer parametreler varsayılanda: (a) dengeleme yok, (b) sınıf ağırlığı, (c) SMOTE (`imblearn.pipeline.Pipeline`, yalnızca eğitim katlarında). XGBoost+SMOTE kolunda SMOTE'tan önce `StandardScaler` var: SMOTE komşuları mesafeyle bulur, ağaç preprocessor'ı ölçeksiz; ağaçlar ölçeklemeden etkilenmez.
+- **Baseline adımı:** Her model kütüphane varsayılanlarıyla (yalnızca `random_state=42` ve model içi `n_jobs=1`; `class_weight` yok). `StratifiedKFold(5, shuffle=True, random_state=42)` + `cross_validate(return_train_score=True, n_jobs=-1)`. Metrikler: ROC-AUC, PR-AUC, F1, recall, precision, accuracy (eşik 0,5) ve fit süresi. Bu tablo "HPO öncesi" sütunu olur. Komut: `python -m src.baseline`.
+- **Pipeline yapısı:** düz (`percent_income → int_rate_imputer → columns → [smote] → model`), çünkü imblearn iç içe `Pipeline`'ı ara adım olarak kabul etmez. SMOTE'suz pipeline'da `pipe[:-1]` preprocessor'dır (SHAP için sütun isimleri buradan).
+- **Eksiklik bayrağı deneyi (Karar 2):** Baseline CV'yi `person_emp_length` bayrağı açık ve kapalı olarak, aynı katlarla tekrarla. Bayrak ROC-AUC'yi iyileştirirse tut, iyileştirmezse çıkar. Kat bazındaki farkları da raporla (iyileşme gürültü düzeyinde mi?). Karar yalnızca train CV ile verilir, test setine bakılmaz. → Sonuç: Karar 3.
+- **Çıktılar:** `reports/baseline_cv.csv` (+ kat bazında `baseline_cv_folds.csv`), `reports/missing_indicator_cv.csv`, `reports/overfitting_cv.csv`, `reports/imbalance_cv.csv` (+ `imbalance_cv_folds.csv`), `reports/baseline_summary.json`, `reports/figures/baseline_cv_boxplot.png`
+- **Durum:** ✅ tamamlandı. Testler: `tests/test_models.py`.
+
+#### Aşama 4 kararları (17 Aralık 2026)
+
+**Baseline sonuçları** (doğrulama katları, ortalama ± std, bayrak kapalı):
+
+| Model | ROC-AUC | PR-AUC | Recall | Precision | Train ROC-AUC |
+|---|---|---|---|---|---|
+| Dummy | 0,500 ± 0,000 | 0,219 | 0,000 | 0,000 | 0,500 |
+| LogReg | 0,874 ± 0,006 | 0,724 | 0,535 | 0,762 | 0,875 |
+| KNN | 0,870 ± 0,006 | 0,752 | 0,621 | 0,859 | 0,965 |
+| RF | 0,929 ± 0,003 | 0,882 | 0,717 | 0,970 | 1,000 |
+| XGBoost | **0,947 ± 0,002** | **0,902** | 0,738 | 0,947 | 0,993 |
+
+**Karar 3: Çalışma süresi eksiklik bayrağı kaldırıldı (`USE_MISSING_INDICATOR = False`, `src/config.py`).**
+- Kural (önceden kararlaştırıldı): bayrak yalnızca 4 gerçek modelin **hepsinde** ROC-AUC'yi artırırsa **ve** artış bayraksız kat std'sinden büyükse tutulur.
+- Sonuç (bayraklı − bayraksız ROC-AUC): LogReg +0,0006 (std 0,0059), KNN +0,0001 (0,0057), RF +0,0010 (0,0031), XGBoost **−0,0004** (0,0020). 3/4 modelde pozitif, **0/4 modelde std'yi aşıyor** → kaldırıldı.
+- Yorum: EDA'daki ilişki gerçek (eksiklerde temerrüt %31,5'e karşı %21,5), ama yalnızca 895 satırda (%2,75). Bu kadar küçük bir grubun sıralama metriğine katkısı katlar arası gürültünün altında kalıyor. Basit model tercih edildi; uygulamadaki "bayrak hep 0" sınırlılığı da ortadan kalktı.
+- Parametre (`use_missing_indicator`) duruyor; ileride yeniden denemek için tek satır.
+
+**Karar 4: SMOTE kullanılmaz; Aşama 5'ten itibaren sınıf ağırlıkları (PLAN varsayılanı).**
+
+| Model | Yöntem | ROC-AUC | PR-AUC | Recall | Precision | F1 |
+|---|---|---|---|---|---|---|
+| LogReg | yok | 0,874 | 0,724 | 0,535 | 0,762 | 0,629 |
+| LogReg | sınıf ağırlığı | 0,875 | 0,718 | 0,787 | 0,525 | 0,630 |
+| LogReg | SMOTE | 0,874 | 0,718 | 0,786 | 0,526 | 0,630 |
+| XGBoost | yok | 0,947 | 0,902 | 0,738 | 0,947 | 0,829 |
+| XGBoost | `scale_pos_weight` (3,57) | 0,946 | 0,902 | 0,792 | 0,835 | 0,813 |
+| XGBoost | SMOTE | 0,942 | 0,896 | 0,739 | 0,947 | 0,830 |
+
+- **ROC-AUC neredeyse değişmiyor:** dengeleme, olasılıkları yukarı kaydırır ama sıralamayı pek değiştirmez. ROC-AUC sıralamaya baktığı için aynı kalır; 0,5 eşiğindeki recall/precision ise değişir.
+- **LogReg'de SMOTE ≈ sınıf ağırlığı:** tek doğrusal sınır var; sınıfları dengelemek (örnek ekleyerek ya da ağırlıkla) esasen sabit terimi kaydırır → recall 0,535 → 0,79, precision 0,76 → 0,53.
+- **XGBoost'ta SMOTE recall'u artırmıyor** (0,738 → 0,739), ROC-AUC'yi düşürüyor (0,947 → 0,942). SMOTE sentetik temerrütleri iki temerrüt komşusunun arasına, yani model için zaten "kolay" bölgelere koyuyor; esnek ağaçlar orayı zaten ayırıyordu. Kaçırılan temerrütler "temiz görünen" müşterilerin arasında ve SMOTE oraya örnek eklemiyor (bir katta doğrulama ortalama olasılığı 0,210 → 0,222). `scale_pos_weight` ise her temerrüdün hatasını 3,57 kat pahalı sayar, zor örnekler dahil → recall 0,792.
+- Ek sorunlar: SMOTE one-hot sütunlarda kesirli değerler üretir (gerçekte olmayan "yarı EDUCATION" başvurular), eğitim süresini uzatır.
+- Recall hedefi asıl olarak Aşama 5'teki **eşik seçimiyle** ayarlanacak; dengeleme yöntemi sıralamayı iyileştirmediği için eşik daha doğrudan bir araç.
+
+**Aşırı öğrenme gözlemi (train − doğrulama ROC-AUC):** LogReg 0,001, XGBoost 0,046, RF 0,071, KNN 0,095.
+- RF'nin train AUC'si 1,000: varsayılan ağaçlar sınırsız derinlikte (`max_depth=None`, `min_samples_leaf=1`), her ağaç kendi örneklerini ezberler. Bu tek başına "kötü" değil; RF'nin doğrulama skoru (0,929) yüksek, ama açık ağaçların gürültüyü de öğrendiğini gösteriyor.
+- KNN 0,965: train'de her nokta kendi en yakın komşusu olduğu için skor şişer (k = 5'in biri kendisi).
+- Aşama 5 arama uzayları bu açığı kapatan parametreleri içeriyor: RF `max_depth`/`min_samples_leaf`, KNN `n_neighbors`, XGBoost `max_depth`/`learning_rate`/`subsample`.
 
 ### Aşama 5 — Hiperparametre Optimizasyonu (`src/train.py`)
 - CV: `StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`
@@ -220,7 +266,7 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 4. **Kredi Risk Tahmini (ana demo):**
    - `st.form` ile başvuru formu: yaş, gelir, ev durumu, çalışma süresi, kredi amacı, kredi notu, tutar, faiz, geçmiş temerrüt, kredi geçmişi süresi
    - `loan_percent_income` formda sorulmaz. Model girdisine sadece `loan_amnt` ve `person_income` gider, oranı pipeline'ın ilk adımı hesaplar. Ekranda gösterilen oran da aynı fonksiyondan gelir (Karar 1)
-   - Çalışma süresi zorunlu alan, bu yüzden eksiklik bayrağı (tutulursa) uygulamada hep 0 olur (Karar 2, raporda sınırlılık)
+   - Çalışma süresi zorunlu alan. Eksiklik bayrağı Aşama 4'te kaldırıldığı için (Karar 3) eğitim/kullanım uyumsuzluğu yok; eğitimdeki eksikler train medyanıyla doldurulmuştu
    - Doğrulama: yaş 18–100, çalışma süresi 0–60 ve yaştan makul, gelir > 0; hatalı girişte açık uyarı
    - Sonuç: temerrüt olasılığı (plotly gauge), risk seviyesi (Düşük/Orta/Yüksek renkli), seçilen eşiğe göre "Onay önerilir / Riskli" kararı
    - **Dört modelin tahmini yan yana**: aynı başvuruya her model ne diyor
@@ -252,7 +298,8 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 9. Web uygulaması (mimari, sayfalar, ekran görüntüleri)
 10. Tartışma ve sınırlılıklar (veri kaynağının belirsizliği, dengesizlik, genellenebilirlik, olası iyileştirmeler). EDA'dan gelen maddeler:
     - Simüle veri izleri: A/B notunda hiç geçmiş temerrüt kaydı yok; `loan_percent_income` sütunu 429 satırda yalnızca temerrütlerde görülen sistematik sapma içeriyor (ham sütun kullanılmadı, Karar 1)
-    - Eksiklik bayrağı tutulursa: uygulamada çalışma süresi zorunlu olduğu için bayrak hep 0; model eğitimde öğrendiği "bilinmiyor" sinyalini kullanımda hiç görmez (Karar 2)
+    - Eksiklik bayrağı: EDA'da çalışma süresi eksikliği temerrütle ilişkiliydi, ama CV'de ROC-AUC'ye katkısı gürültü düzeyinde kaldı ve bayrak kaldırıldı (Karar 3). Bu bilgi modelde yok; uygulamada alan zorunlu olduğu için kullanımda zaten oluşmaz
+    - Dengesizlik: SMOTE denendi, kullanılmadı (Karar 4); one-hot sütunlarda gerçek dışı kesirli örnekler üretir. SMOTENC gibi kategori duyarlı yöntemler denenmedi
 11. Sonuç
 12. Kaynakça (veri seti, scikit-learn, XGBoost, SHAP vb.)
 
@@ -307,7 +354,10 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 12. **SHAP waterfall ne anlatıyor?** Bu başvuru için her özelliğin, ortalama tahminden bu kişinin tahminine olan katkısını gösterir.
 13. **`loan_percent_income` neden formda yok, neden ham sütunu kullanmadın?** Tutar ve gelirden türetiliyor; kullanıcıdan istemek tutarsız girişe yol açar. Ayrıca veri setindeki ham sütun 429 satırda hesaplananın ≈0,85 katı ve bu satırların hepsi temerrüt. Bu, hedefe bağlı bir iz (sızıntı): model bunu öğrenirse test skoru şişer ama uygulamada bu iz hiç oluşmaz. Bu yüzden oran pipeline'ın ilk adımında `loan_amnt / person_income` olarak hesaplanıyor; eğitimde ve uygulamada aynı kod.
 14. **Uygulama modeli nasıl kullanıyor?** Eğitimde kaydedilen tam pipeline (`joblib`) yükleniyor, form DataFrame'e çevrilip `predict_proba` çağrılıyor. Ön işleme pipeline'ın içinde olduğu için eğitimle birebir aynı.
-15. **Eksiklik bayrağı (`add_indicator`) nedir, neden sadece çalışma süresinde denedin?** Medyanla doldurmak "bu değer bilinmiyordu" bilgisini siler; bayrak bunu ayrı bir 0/1 sütunda korur. Çalışma süresi eksik olanlarda temerrüt %31,5, dolu olanlarda %21,5 (p ≈ 10⁻¹²), yani eksiklik bilgi taşıyor. Faiz oranında fark anlamlı değil (p = 0,10). Bayrağın tutulup tutulmayacağına train CV'deki ROC-AUC karar verir. Uygulamada alan zorunlu olduğu için bayrak hep 0.
+15. **Eksiklik bayrağı (`add_indicator`) nedir, neden sadece çalışma süresinde denedin?** Medyanla doldurmak "bu değer bilinmiyordu" bilgisini siler; bayrak bunu ayrı bir 0/1 sütunda korur. Çalışma süresi eksik olanlarda temerrüt %31,5, dolu olanlarda %21,5 (p ≈ 10⁻¹²), yani eksiklik bilgi taşıyor. Faiz oranında fark anlamlı değil (p = 0,10). Bayrağın tutulup tutulmayacağına train CV'deki ROC-AUC karar verdi: fark hiçbir modelde kat std'sini aşmadı (en büyük +0,0010, XGBoost'ta −0,0004), bayrak kaldırıldı. İlişki gerçek ama yalnızca %2,75'lik bir grupta; sıralama metriğine katkısı gürültünün altında.
+16. **SMOTE neden LogReg'de recall'u artırdı da XGBoost'ta artırmadı?** LogReg'in tek bir doğrusal sınırı var; sınıfları dengelemek sabit terimi kaydırır, tüm olasılıklar yükselir, 0,5 eşiğinde recall artar (0,54 → 0,79). XGBoost esnek: SMOTE'un sentetik temerrütleri zaten temerrüt olan bölgelere düşüyor, model orayı zaten ayırıyordu. Kaçırılan temerrütler "temiz görünen" müşterilerin arasında; SMOTE oraya örnek eklemez. `scale_pos_weight` ise her temerrüdün hatasını pahalı sayar, recall'u artıran o.
+17. **Dengeleme ROC-AUC'yi neden değiştirmedi?** ROC-AUC tüm eşiklerdeki sıralama kalitesini ölçer. Dengeleme olasılıkları yukarı kaydırır ama kimin daha riskli olduğu sırasını pek değiştirmez. Değişen, sabit 0,5 eşiğindeki recall/precision dengesidir; aynı etkiyi eşik seçimiyle de elde ederiz.
+18. **RF'nin train AUC'si neden 1,0? Bu aşırı öğrenme mi?** Varsayılan RF ağaçları sınırsız derinlikte büyür ve her yaprakta tek örnek kalabilir; ağaç eğitim örneklerini ezberler. Önemli olan doğrulama skoru (0,929) ve train–doğrulama açığı (0,071). HPO'da `max_depth` ve `min_samples_leaf` bu açığı kapatmak için aranır.
 
 ## 8. Riskler ve önlemler
 

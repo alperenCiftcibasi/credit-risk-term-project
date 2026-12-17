@@ -28,7 +28,7 @@ def fitted(clean_split):
     """Her varyant yalnızca X_train'e fit edilir (testlerde de sızıntı kuralına uyulur)."""
     split, _ = clean_split
     return {
-        (kind, flag): PREPROCESSOR_FACTORIES[kind](emp_missing_indicator=flag).fit(split.X_train)
+        (kind, flag): PREPROCESSOR_FACTORIES[kind](use_missing_indicator=flag).fit(split.X_train)
         for kind, flag in VARIANTS
     }
 
@@ -162,7 +162,7 @@ def test_missing_indicator_is_unscaled_and_always_present(fitted, clean_split, f
 
     split, _ = clean_split
     no_missing = split.X_train.dropna(subset=["person_emp_length"])
-    pipe = PREPROCESSOR_FACTORIES[kind](emp_missing_indicator=True).fit(no_missing)
+    pipe = PREPROCESSOR_FACTORIES[kind](use_missing_indicator=True).fit(no_missing)
     assert "missingindicator_person_emp_length" in pipe.get_feature_names_out()
 
 

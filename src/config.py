@@ -103,3 +103,16 @@ MIN_WORKING_AGE = 14    # çalışma süresi > yaş − 14 ise kişi 14 yaşınd
 # ---------------------------------------------------------------------------
 TEST_SIZE = 0.2         # %80 train, %20 test (test sadece final değerlendirmede bir kez kullanılır)
 CLEANING_LOG_PATH = REPORTS_DIR / "cleaning_log.json"
+
+# ---------------------------------------------------------------------------
+# Modelleme (Aşama 4+)
+# ---------------------------------------------------------------------------
+# Çapraz doğrulama: StratifiedKFold(CV_FOLDS, shuffle=True, random_state=RANDOM_STATE).
+# Model seçimi, HPO ve eşik seçimi yalnızca train içindeki bu katlarla yapılır.
+CV_FOLDS = 5
+
+# Çalışma süresi eksiklik bayrağı (EDA Karar 2). Preprocessor fabrikalarının varsayılanı
+# buradan okunur. Aşama 4 kararı: KAPALI. Bayraklı/bayraksız baseline CV'de ROC-AUC farkı
+# 3/4 modelde pozitif ama hiçbirinde kat std'sini aşmıyor (en büyük fark +0,0010, en küçük
+# std 0,0020; XGBoost'ta −0,0004). Ayrıntı: reports/missing_indicator_cv.csv, PLAN.md Karar 3.
+USE_MISSING_INDICATOR = False

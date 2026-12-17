@@ -30,7 +30,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, OrdinalEncoder, StandardScaler
 from sklearn.utils.validation import check_is_fitted
 
-from src.config import GRADE_ORDER, PERCENT_INCOME_COL, RAW_FEATURES
+from src.config import GRADE_ORDER, PERCENT_INCOME_COL, RAW_FEATURES, USE_MISSING_INDICATOR
 
 # ---------------------------------------------------------------------------
 # Sütun grupları (ColumnTransformer'a hangi sütunun hangi işleme gideceğini söyler)
@@ -189,7 +189,7 @@ class GradeMedianImputer(TransformerMixin, BaseEstimator):
 # ---------------------------------------------------------------------------
 # Ortak kodlayıcılar
 # ---------------------------------------------------------------------------
-def _emp_missing_indicator(emp_missing_indicator: bool) -> list[tuple]:
+def _missing_indicator_step(use_missing_indicator: bool) -> list[tuple]:
     """Çalışma süresi eksiklik bayrağı: açıksa ``missingindicator_person_emp_length`` (True/False).
 
     Medyanla doldurmak "bu değer bilinmiyordu" bilgisini siler; bayrak onu ayrı bir sütunda
@@ -204,7 +204,7 @@ def _emp_missing_indicator(emp_missing_indicator: bool) -> list[tuple]:
     - ``features="all"``: eğitim verisinde (ör. bir CV katında) hiç eksik olmasa bile sütun
       yine üretilir; sütun sayısı veriye göre değişmez.
     """
-    if not emp_missing_indicator:
+    if not use_missing_indicator:
         return []
     return [("emp_missing", MissingIndicator(features="all"), [EMP_COL])]
 
@@ -270,7 +270,7 @@ def _wrap(columns: ColumnTransformer) -> Pipeline:
 # ---------------------------------------------------------------------------
 # İki preprocessor fabrikası
 # ---------------------------------------------------------------------------
-def make_linear_preprocessor(*, emp_missing_indicator: bool = False) -> Pipeline:
+def make_linear_preprocessor(*, use_missing_indicator: bool = USE_MISSING_INDICATOR) -> Pipeline:
     """Ölçek duyarlı modeller (LogisticRegression, KNN) için ön işleme.
 
     - Gelir ve tutar: ``log1p`` → ``StandardScaler`` (çarpıklık giderilir, aykırı gelirler
@@ -293,7 +293,7 @@ def make_linear_preprocessor(*, emp_missing_indicator: bool = False) -> Pipeline
             ),
             ("scaled", StandardScaler(), OTHER_NUMERIC_COLS),
             ("emp", Pipeline([("impute", _emp_imputer()), ("scale", StandardScaler())]), [EMP_COL]),
-            *_emp_missing_indicator(emp_missing_indicator),
+            *_missing_indicator_step(use_missing_indicator),
             ("grade", Pipeline([("encode", _grade_encoder()), ("scale", StandardScaler())]), [GRADE_COL]),
             ("binary", _binary_encoder(), [BINARY_COL]),
             ("nominal", _nominal_encoder(), NOMINAL_COLS),
@@ -305,7 +305,7 @@ def make_linear_preprocessor(*, emp_missing_indicator: bool = False) -> Pipeline
     return _wrap(columns)
 
 
-def make_tree_preprocessor(*, emp_missing_indicator: bool = False) -> Pipeline:
+def make_tree_preprocessor(*, use_missing_indicator: bool = USE_MISSING_INDICATOR) -> Pipeline:
     """Ağaç modelleri (RandomForest, XGBoost) için ön işleme.
 
     Ağaçlar "x < eşik" sorularıyla bölünür; sonuç sütunun ölçeğinden ve monoton
@@ -316,7 +316,7 @@ def make_tree_preprocessor(*, emp_missing_indicator: bool = False) -> Pipeline:
         transformers=[
             ("numeric", "passthrough", LOG_COLS + OTHER_NUMERIC_COLS),
             ("emp", _emp_imputer(), [EMP_COL]),
-            *_emp_missing_indicator(emp_missing_indicator),
+            *_missing_indicator_step(use_missing_indicator),
             ("grade", _grade_encoder(), [GRADE_COL]),
             ("binary", _binary_encoder(), [BINARY_COL]),
             ("nominal", _nominal_encoder(), NOMINAL_COLS),
