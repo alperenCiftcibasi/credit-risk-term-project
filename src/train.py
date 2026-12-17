@@ -13,6 +13,8 @@ Her model için akış:
    (OOF) olasılıklar. F1'i maksimize eden eşik seçilir, F2 eşiği de raporlanır.
 Sonra: ``models/best_params.json``, ``models/threshold.json``,
 ``reports/hpo/oof_probabilities.csv`` ve ``src.hpo_report`` ile tablolar + grafikler.
+4. Karar 5: ``src.calibration`` modelleri Platt (sigmoid) ile kalibre eder (yalnızca train),
+   eşikleri kalibre ölçeğe dönüştürür ve ``models/<model>.joblib``'u kalibre modelle değiştirir.
 
 Sızıntı önleme: test seti bu dosyada hiç açılmaz. Seçimler (parametre, eşik) yalnızca train
 içindeki CV/OOF tahminleriyle yapılır.
@@ -265,6 +267,15 @@ def threshold_curve(y, p, grid=THRESHOLD_GRID) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def uncalibrated_entry(entry: dict) -> dict:
+    """``threshold.json``'daki bir modelin Aşama 5 (kalibrasyon öncesi, ham skor ölçeği) eşik kaydı.
+
+    Karar 5'ten sonra kayıtlar kalibre ölçektedir ve Aşama 5 değerleri ``uncalibrated`` alanında
+    saklanır (``src/calibration.py``). OOF ham skor eğrilerini çizen kod bunu kullanır.
+    """
+    return entry.get("uncalibrated", entry)
+
+
 def select_thresholds(y, p) -> dict:
     """F1'i maksimize eden eşik (uygulamanın kullanacağı) + F2 eşiği + 0,5 karşılaştırması."""
     curve = threshold_curve(y, p)
@@ -396,9 +407,10 @@ def main(models: tuple[str, ...] = TUNED_MODELS) -> None:
     oof[["loan_status", *[m for m in TUNED_MODELS if m in oof.columns]]].to_csv(OOF_PATH, float_format="%.6f")
     log.info(f"Bitti: {time.perf_counter() - start:.0f} sn. En iyi model (CV ROC-AUC): {MODEL_LABELS[best_model]}")
 
-    from src import hpo_report  # tablolar ve grafikler kaydedilmiş dosyalardan üretilir
+    from src import calibration, hpo_report  # tablolar ve grafikler kaydedilmiş dosyalardan üretilir
 
-    hpo_report.main()
+    hpo_report.main()  # Aşama 5 tabloları ham skor ölçeğinde
+    calibration.main(models)  # Karar 5: Platt kalibrasyonu + eşik dönüşümü
 
 
 def parse_args() -> argparse.Namespace:

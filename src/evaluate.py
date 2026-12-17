@@ -1,7 +1,7 @@
 """Aşama 6: test seti değerlendirmesi, anlamlılık, kalibrasyon, açıklanabilirlik, hata analizi.
 
 Kullanım (repo kökünden):
-    python -m src.evaluate                 # her şey (≈ 3–4 dk)
+    python -m src.evaluate                 # her şey (≈ 2 dk)
     python -m src.evaluate --skip-ablation # ablation analizi olmadan
 
 TEST SETİ BURADA, PROJEDE İLK VE TEK KEZ KULLANILIR. Kurallar:
@@ -12,6 +12,10 @@ TEST SETİ BURADA, PROJEDE İLK VE TEK KEZ KULLANILIR. Kurallar:
 - Ablation ayrı bir analiz modelini train'de eğitir; final modeli DEĞİŞTİRMEZ.
 - Permutation importance, SHAP ve hata analizi testte yapılır: bunlar modeli değiştirmez,
   yalnızca görülmemiş veride modelin neye dayandığını ve nerede yanıldığını anlatır.
+- Karar 5 (kalibrasyon): kaydedilen modeller artık Platt ile kalibre (``src/calibration.py``,
+  yalnızca train). Bu değerlendirme kalibre modellerle yeniden çalıştırıldı; kalibrasyon öncesi
+  (içteki temel model) sonuçlar da yan yana raporlanır. Karar ve kalibratör testten bağımsızdır;
+  test yalnızca "kalibrasyon görülmemiş veride de işe yarıyor mu?" sorusunu ölçer.
 
 Çıktılar: models/metrics.json, reports/evaluation/*.csv|md, reports/figures/*.png
 """
@@ -47,6 +51,7 @@ from sklearn.model_selection import cross_validate
 from sklearn.pipeline import Pipeline
 
 from src.baseline import BASELINE_CSV, fmt_dec, fmt_mean_std, fmt_signed
+from src.calibration import METHOD_DESCRIPTION, base_pipeline, calibrate_scores
 from src.config import FIGURES_DIR, MODELS_DIR, RANDOM_STATE, REPORTS_DIR, USE_MISSING_INDICATOR
 from src.data import load_clean_split
 from src.eda import COLORS, DIVERGING_CMAP, SEQUENTIAL_CMAP, TARGET_LABELS_TR, fmt_int, fmt_num, fmt_pct, set_plot_style
@@ -54,7 +59,7 @@ from src.explain import feature_label, gain_importance, shap_explanation, transf
 from src.hpo_report import COMPARISON_CSV, markdown_table
 from src.models import MODEL_LABELS, TUNED_MODELS, make_cv, make_model_pipeline, make_tuning_estimator
 from src.preprocessing import compute_loan_percent_income
-from src.train import BEST_PARAMS_PATH, HPO_DIR, OOF_PATH, THRESHOLD_PATH, use_utf8_stdout
+from src.train import BEST_PARAMS_PATH, HPO_DIR, OOF_PATH, THRESHOLD_PATH, uncalibrated_entry, use_utf8_stdout
 
 EVAL_DIR = REPORTS_DIR / "evaluation"
 METRICS_PATH = MODELS_DIR / "metrics.json"
@@ -82,8 +87,12 @@ def read_json(path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_pipelines(X_train: pd.DataFrame, y_train: pd.Series) -> dict[str, Pipeline]:
-    """Kaydedilmiş 4 tam pipeline + train'e fit edilen Dummy (referans)."""
+def load_pipelines(X_train: pd.DataFrame, y_train: pd.Series) -> dict:
+    """Kaydedilmiş 4 model + train'e fit edilen Dummy (referans).
+
+    Karar 5'ten beri kayıtlı modeller ``CalibratedClassifierCV``: içinde Aşama 5'in tam pipeline'ı
+    (ön işleme + model) ve Platt kalibratörü. ``base_pipeline(model)`` temel modeli verir.
+    """
     pipelines = {"dummy": make_model_pipeline("dummy").fit(X_train, y_train)}
     for name in TUNED_MODELS:
         pipelines[name] = joblib.load(MODELS_DIR / f"{name}.joblib")
@@ -166,6 +175,26 @@ def paired_differences(boot: pd.DataFrame, best: str) -> dict:
     return out
 
 
+def uncalibrated_comparison(y, p_raw, p_cal, raw_threshold: float, cal_threshold: float) -> dict:
+    """Kalibrasyon öncesi (içteki temel model) test metrikleri + kalibrasyonun neyi DEĞİŞTİRMEDİĞİ.
+
+    Platt monoton olduğu için ROC-AUC / PR-AUC aynı kalmalı ve dönüştürülmüş eşikteki kararlar
+    (TP/FP/FN/TN) birebir aynı olmalı. Değişen: olasılıkların ölçeği (Brier) ve 0,5'in anlamı
+    (ham skorda 0,5 ile kalibre olasılıkta 0,5 farklı başvuruları ayırır).
+    """
+    before, after = threshold_metrics(y, p_raw, raw_threshold), threshold_metrics(y, p_cal, cal_threshold)
+    roc_raw = float(roc_auc_score(y, p_raw))
+    return {
+        "threshold": raw_threshold,
+        "roc_auc": roc_raw,
+        "pr_auc": float(average_precision_score(y, p_raw)),
+        "brier": float(brier_score_loss(y, p_raw)),
+        "at_0_5": threshold_metrics(y, p_raw, 0.5),
+        "decisions_identical_at_threshold": all(before[k] == after[k] for k in ("tp", "fp", "fn", "tn")),
+        "roc_auc_abs_diff": abs(roc_raw - float(roc_auc_score(y, p_cal))),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Tablolar
 # ---------------------------------------------------------------------------
@@ -189,7 +218,7 @@ def test_metrics_table(results: dict) -> pd.DataFrame:
 def test_metrics_display(table: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({
         "Model": table["model"].map(MODEL_LABELS),
-        "Eşik": [f"{k} ({fmt_dec(t, 2)})" if k == "seçilen" else "0,5" for k, t in zip(table["threshold_kind"], table["threshold"])],
+        "Eşik": [f"{k} ({fmt_dec(t, 3)})" if k == "seçilen" else "0,5" for k, t in zip(table["threshold_kind"], table["threshold"])],
         "Accuracy": [fmt_dec(v) for v in table["accuracy"]],
         "Precision": [fmt_dec(v) for v in table["precision"]],
         "Recall": [fmt_dec(v) for v in table["recall"]],
@@ -331,8 +360,8 @@ def plot_confusion_matrices(results: dict) -> plt.Figure:
         ax.grid(False)
         for spine in ax.spines.values():
             spine.set_visible(False)
-        ax.set_title(f"{MODEL_LABELS[name]} (eşik {fmt_dec(m['threshold'], 2)})", loc="left")
-    fig.suptitle("Karışıklık matrisleri (test seti, seçilen eşik)", x=0.01, ha="left")
+        ax.set_title(f"{MODEL_LABELS[name]} (eşik {fmt_dec(m['threshold'], 3)})", loc="left")
+    fig.suptitle("Karışıklık matrisleri (test seti, seçilen eşik; kalibre olasılık ölçeği)", x=0.01, ha="left")
     fig.text(0.01, -0.01, "Sol alt: kaçırılan temerrüt (yanlış negatif). Sağ üst: riskli denen iyi müşteri (yanlış pozitif).",
              fontsize=8.5, color=INK_2)
     fig.tight_layout()
@@ -423,71 +452,121 @@ def plot_test_auc_ci(cv_test: pd.DataFrame, differences: dict, best: str) -> plt
 
 
 # ---------------------------------------------------------------------------
-# Kalibrasyon
+# Kalibrasyon (Karar 5): öncesi / sonrası
 # ---------------------------------------------------------------------------
-def calibration_analysis(y_test, p_test, y_oof, p_oof, train_positive_rate: float) -> tuple[dict, pd.DataFrame]:
-    """Güvenilirlik (reliability) eğrisi ve Brier skoru.
+def calibration_stats(y, p) -> tuple[dict, np.ndarray, np.ndarray]:
+    """Brier, ortalama olasılık, en büyük kutu sapması ve güvenilirlik (reliability) eğrisi noktaları.
 
     Kalibrasyon: "olasılığı 0,30 denen başvuruların gerçekten %30'u temerrüde düşüyor mu?"
     Eşit doluluklu (quantile) kutular: her kutuda ≈ aynı sayıda başvuru (seyrek uçlar gürültülü olmaz).
-    Brier = ortalama (olasılık − gerçek)²; 0 mükemmel. Referans: herkese train temerrüt oranını
-    söyleyen "bilgisiz" tahmin. Brier skill = 1 − Brier / referans.
+    Brier = ortalama (olasılık − gerçek)²; 0 mükemmel. Hem ayırt etmeyi hem kalibrasyonu ölçer;
+    kalibrasyon sıralamayı değiştirmediği için Brier'deki değişim kalibrasyondan gelir.
     """
-    frac_test, mean_test = calibration_curve(y_test, p_test, n_bins=CALIBRATION_BINS, strategy="quantile")
-    frac_oof, mean_oof = calibration_curve(y_oof, p_oof, n_bins=CALIBRATION_BINS, strategy="quantile")
-    brier = float(brier_score_loss(y_test, p_test))
+    observed, predicted = calibration_curve(y, p, n_bins=CALIBRATION_BINS, strategy="quantile")
+    stats = {
+        "brier": float(brier_score_loss(y, p)),
+        "mean_predicted": float(np.mean(p)),
+        "max_bin_gap": float(np.max(np.abs(predicted - observed))),
+    }
+    return stats, predicted, observed
+
+
+def calibration_before_after(y_test, raw_test: dict, cal_test: dict, y_oof, raw_oof: dict, cal_oof: dict,
+                             train_positive_rate: float, best: str) -> tuple[dict, pd.DataFrame]:
+    """Her model için kalibrasyon öncesi (temel model) ve sonrası, train OOF ve testte.
+
+    OOF "sonra": kalibratör bu OOF skorlarına fit edildi (2 parametre / 25.927 satır; iyimserlik
+    ihmal edilebilir). Tarafsız kontrol testtir: kalibratör testi hiç görmedi.
+    Brier referansı: herkese train temerrüt oranını söyleyen "bilgisiz" tahmin;
+    Brier skill = 1 − Brier / referans (1 mükemmel, 0 bilgisiz tahmin kadar).
+    """
     reference = float(np.mean((np.asarray(y_test) - train_positive_rate) ** 2))
+    models, curves = {}, []
+    for name in raw_test:
+        models[name] = {}
+        for source, y, raw, cal in (("oof_train", y_oof, raw_oof[name], cal_oof[name]),
+                                    ("test", y_test, raw_test[name], cal_test[name])):
+            entry = {}
+            for state, p in (("before", raw), ("after", cal)):
+                stats, predicted, observed = calibration_stats(y, p)
+                entry.update({f"{key}_{state}": value for key, value in stats.items()})
+                curves.append(pd.DataFrame({"model": name, "source": source, "state": state,
+                                            "mean_predicted": predicted, "observed_rate": observed}))
+            models[name][source] = entry
+        test = models[name]["test"]
+        test["brier_skill_before"] = 1 - test["brier_before"] / reference
+        test["brier_skill_after"] = 1 - test["brier_after"] / reference
     summary = {
-        "brier_test": brier,
-        "brier_reference_prior": reference,
-        "brier_skill": 1 - brier / reference,
-        "brier_oof_train": float(brier_score_loss(y_oof, p_oof)),
-        "mean_predicted_test": float(np.mean(p_test)),
-        "positive_rate_test": float(np.mean(y_test)),
-        "mean_predicted_oof": float(np.mean(p_oof)),
+        "method": METHOD_DESCRIPTION,
+        "best_model": best,
         "positive_rate_train": float(train_positive_rate),
-        "max_bin_gap_test": float(np.max(np.abs(mean_test - frac_test))),
+        "positive_rate_test": float(np.mean(y_test)),
+        "brier_reference_prior_test": reference,
         "bins": CALIBRATION_BINS,
         "strategy": "quantile",
+        "note": "before = içteki temel model (Aşama 5), after = Platt kalibre. OOF 'after' değerleri kalibratörün "
+                "fit edildiği skorlardır; tarafsız ölçüm testtir.",
+        "models": models,
     }
-    curve = pd.concat([
-        pd.DataFrame({"source": "test", "mean_predicted": mean_test, "observed_rate": frac_test}),
-        pd.DataFrame({"source": "oof_train", "mean_predicted": mean_oof, "observed_rate": frac_oof}),
-    ])
-    return summary, curve
+    return summary, pd.concat(curves, ignore_index=True)
 
 
-def plot_calibration(curve: pd.DataFrame, summary: dict, p_test, model: str) -> plt.Figure:
+def calibration_display(summary: dict, results: dict) -> pd.DataFrame:
+    rows = []
+    for name, m in summary["models"].items():
+        oof, test, unc = m["oof_train"], m["test"], results[name]["uncalibrated"]
+        rows.append({
+            "Model": MODEL_LABELS[name],
+            "Eşik ham → kalibre": f"{fmt_dec(unc['threshold'], 2)} → {fmt_dec(results[name]['threshold'], 3)}",
+            "Kararlar aynı": "evet" if unc["decisions_identical_at_threshold"] else "HAYIR",
+            "|Δ ROC-AUC| (test)": f"{unc['roc_auc_abs_diff']:.1e}",
+            "Brier OOF önce → sonra": f"{fmt_dec(oof['brier_before'], 4)} → {fmt_dec(oof['brier_after'], 4)}",
+            "Brier test önce → sonra": f"{fmt_dec(test['brier_before'], 4)} → {fmt_dec(test['brier_after'], 4)}",
+            "Ort. olasılık test önce → sonra": f"{fmt_dec(test['mean_predicted_before'], 3)} → {fmt_dec(test['mean_predicted_after'], 3)}",
+            "Maks. kutu sapması test önce → sonra": f"{fmt_dec(test['max_bin_gap_before'], 3)} → {fmt_dec(test['max_bin_gap_after'], 3)}",
+        })
+    return pd.DataFrame(rows)
+
+
+def plot_calibration_before_after(curve: pd.DataFrame, summary: dict) -> plt.Figure:
+    """2 × 4 küçük çoklu grafik: satırlar train OOF / test, sütunlar modeller.
+
+    Gri kesikli = kalibrasyon öncesi (temel model), renkli = sonrası (Platt). Köşegen = mükemmel
+    kalibrasyon: kutudaki ortalama olasılık, kutudaki gerçek temerrüt oranına eşit.
+    """
     set_plot_style()
-    fig, (top, bottom) = plt.subplots(2, 1, figsize=(7, 7.8), sharex=True, gridspec_kw={"height_ratios": [3, 1]})
-    top.plot([0, 1], [0, 1], color=INK_2, lw=1.2, linestyle=(0, (4, 3)), label="Mükemmel kalibrasyon")
-    for source, color, style, label in (
-        ("test", COLORS["series_1"], "-", "Test seti"),
-        ("oof_train", COLORS["series_2"], (0, (4, 2)), "Train OOF (5 kat)"),
-    ):
-        part = curve[curve["source"] == source]
-        top.plot(part["mean_predicted"], part["observed_rate"], marker="o", ms=6, lw=2, color=color, linestyle=style,
-                 label=label, markeredgecolor="white", markeredgewidth=1)
-    top.set_ylim(0, 1.01)
-    top.yaxis.set_major_formatter(DEC1)
-    top.set_ylabel("Gerçekleşen temerrüt oranı (kutu içinde)")
-    top.set_title(f"{MODEL_LABELS[model]}: kalibrasyon eğrisi (10 eşit doluluklu kutu)", loc="left")
-    top.legend(loc="upper left")
-    top.text(0.98, 0.04,
-             f"Brier (test) {fmt_dec(summary['brier_test'], 4)}\n"
-             f"Bilgisiz referans {fmt_dec(summary['brier_reference_prior'], 4)}\n"
-             f"Ortalama tahmin {fmt_dec(summary['mean_predicted_test'], 3)} · gerçek oran {fmt_dec(summary['positive_rate_test'], 3)}",
-             transform=top.transAxes, ha="right", va="bottom", fontsize=9, color=INK,
-             bbox={"boxstyle": "round,pad=0.4", "facecolor": "white", "edgecolor": COLORS["grid"]})
-    bottom.hist(p_test, bins=np.linspace(0, 1, 41), color=COLORS["series_1"], edgecolor="white", linewidth=0.6)
-    bottom.set_ylabel("Başvuru sayısı")
-    bottom.set_xlabel("Modelin verdiği skor (predict_proba)")
-    bottom.xaxis.set_major_formatter(DEC1)
-    bottom.yaxis.set_major_formatter(FuncFormatter(lambda v, _: fmt_int(v)))
-    fig.text(0.01, -0.02, "Eğri köşegenin altındaysa model riski olduğundan yüksek söylüyor (skor > gerçek oran).",
+    sources = (("oof_train", "Train OOF (5 kat)"), ("test", "Test seti"))
+    fig, axes = plt.subplots(len(sources), len(TUNED_MODELS), figsize=(16, 8.8), sharex=True, sharey=True)
+    for row, (source, source_label) in enumerate(sources):
+        for col, name in enumerate(TUNED_MODELS):
+            ax = axes[row, col]
+            ax.plot([0, 1], [0, 1], color=INK_2, lw=1, linestyle=(0, (4, 3)), zorder=1)
+            stats = summary["models"][name][source]
+            for state, color, style, face, label in (
+                ("before", "#9a9a9a", (0, (4, 2)), "white", f"Önce · Brier {fmt_dec(stats['brier_before'], 4)}"),
+                ("after", MODEL_COLORS[name], "-", MODEL_COLORS[name], f"Sonra · Brier {fmt_dec(stats['brier_after'], 4)}"),
+            ):
+                part = curve[(curve["model"] == name) & (curve["source"] == source) & (curve["state"] == state)]
+                ax.plot(part["mean_predicted"], part["observed_rate"], linestyle=style, lw=2, color=color, marker="o",
+                        ms=5.5, markerfacecolor=face, markeredgecolor=color, markeredgewidth=1.4, label=label, zorder=3)
+            ax.set_xlim(0, 1)
+            ax.set_ylim(0, 1.01)
+            ax.xaxis.set_major_formatter(DEC1)
+            ax.yaxis.set_major_formatter(DEC1)
+            ax.legend(loc="upper left", fontsize=8.5)
+            if row == 0:
+                ax.set_title(MODEL_LABELS[name], loc="left")
+            if col == 0:
+                ax.set_ylabel(f"{source_label}\nGerçekleşen temerrüt oranı")
+            if row == len(sources) - 1:
+                ax.set_xlabel("Ortalama olasılık (kutu içinde)")
+    fig.suptitle("Kalibrasyon öncesi ve sonrası (Platt / sigmoid; 10 eşit doluluklu kutu)", x=0.01, ha="left")
+    fig.text(0.01, -0.015,
+             "Köşegen: mükemmel kalibrasyon. Köşegenin altı: model riski olduğundan yüksek söylüyor. "
+             "Kalibratör yalnızca train OOF skorlarına fit edildi; tarafsız kontrol alttaki test satırı.",
              fontsize=8.5, color=INK_2)
     fig.tight_layout()
-    _save(fig, f"calibration_{model}.png")
+    _save(fig, "calibration_before_after.png")
     return fig
 
 
@@ -611,7 +690,7 @@ def error_comparison(d: pd.DataFrame) -> pd.DataFrame:
         "Konut kredili (MORTGAGE)": lambda s: fmt_pct((s["person_home_ownership"] == "MORTGAGE").mean()),
         "Geçmiş temerrüt kaydı var": lambda s: fmt_pct((s["cb_person_default_on_file"] == "Y").mean()),
         "Medyan çalışma süresi (yıl)": lambda s: fmt_dec(s["person_emp_length"].median(), 1),
-        "Medyan model skoru": lambda s: fmt_dec(s["p"].median(), 3),
+        "Medyan model olasılığı (kalibre)": lambda s: fmt_dec(s["p"].median(), 3),
     }
     columns = {
         "Kaçırılan temerrüt (FN)": d[d["outcome"] == "FN"],
@@ -642,7 +721,7 @@ def error_profiles(d: pd.DataFrame, top: int = 5) -> pd.DataFrame:
             "Profil içi recall": fmt_pct((positives["outcome"] == "TP").mean()),
             "FN medyan gelir": fmt_int(part["person_income"].median()),
             "FN medyan faiz": fmt_dec(part["loan_int_rate"].median(), 1),
-            "FN medyan skor": fmt_dec(part["p"].median(), 2),
+            "FN medyan olasılık": fmt_dec(part["p"].median(), 2),
         })
     return pd.DataFrame(rows)
 
@@ -703,7 +782,9 @@ def main(skip_ablation: bool = False) -> None:
 
     # 1) Tahminler ve metrikler ---------------------------------------------------
     pipelines = load_pipelines(X_train, y_train)
-    probs = {name: pipe.predict_proba(X_test)[:, 1] for name, pipe in pipelines.items()}
+    probs = {name: pipe.predict_proba(X_test)[:, 1] for name, pipe in pipelines.items()}  # kalibre olasılık
+    # Kalibrasyon öncesi skorlar (içteki temel model = Aşama 5 modeli): öncesi / sonrası karşılaştırması
+    raw_probs = {name: base_pipeline(pipelines[name]).predict_proba(X_test)[:, 1] for name in TUNED_MODELS}
     results = {}
     for name, pipe in pipelines.items():
         threshold = thresholds.get(name, {}).get("threshold")
@@ -717,7 +798,13 @@ def main(skip_ablation: bool = False) -> None:
             "at_threshold": threshold_metrics(y_test, probs[name], threshold) if threshold is not None else None,
             "predict_ms": single_row_latency_ms(pipe, X_test),
             "cv_fit_seconds": cv_fit_seconds(name),
+            "calibrated": name in TUNED_MODELS,
         }
+        if name in TUNED_MODELS:
+            results[name]["uncalibrated"] = uncalibrated_comparison(
+                y_test, raw_probs[name], probs[name], uncalibrated_entry(thresholds[name])["threshold"], threshold)
+            if not results[name]["uncalibrated"]["decisions_identical_at_threshold"]:
+                print(f"  UYARI: {MODEL_LABELS[name]} dönüştürülmüş eşikte test kararları değişti")
         print(f"  {MODEL_LABELS[name]:<22} ROC-AUC {fmt_dec(results[name]['roc_auc'], 4)}  "
               f"tek satır {fmt_dec(results[name]['predict_ms']['median'], 1)} ms")
 
@@ -725,7 +812,7 @@ def main(skip_ablation: bool = False) -> None:
     ablation, p_ablation = None, None
     if not skip_ablation:
         print("\nAblation: XGBoost, aynı parametrelerle, loan_grade ve loan_int_rate olmadan (CV + test) ...")
-        ablation, p_ablation = run_ablation(pipelines[best], best_params[best]["params"], X_train, y_train, X_test)
+        ablation, p_ablation = run_ablation(base_pipeline(pipelines[best]), best_params[best]["params"], X_train, y_train, X_test)
 
     # 3) Bootstrap: aynı örneklerde tüm modeller (+ ablation) ----------------------
     boot_probs = {name: probs[name] for name in TUNED_MODELS}
@@ -764,19 +851,25 @@ def main(skip_ablation: bool = False) -> None:
         print(f"  − {MODEL_LABELS[name]:<20} {fmt_signed(diff['mean'], 4)}  %95 GA [{fmt_signed(diff['ci95'][0], 4)}, "
               f"{fmt_signed(diff['ci95'][1], 4)}]  fark ≤ 0 olan örnek payı {fmt_pct(diff['share_not_better'])}")
 
-    # 5) Kalibrasyon (en iyi model) -------------------------------------------------
+    # 5) Kalibrasyon (Karar 5): öncesi / sonrası, dört model, train OOF + test ----------
     oof = pd.read_csv(OOF_PATH, index_col=0)
-    calibration, curve = calibration_analysis(y_test, probs[best], oof["loan_status"], oof[best], float(y_train.mean()))
-    curve.to_csv(EVAL_DIR / f"calibration_{best}.csv", index=False, float_format="%.6f")
-    print(f"\nKalibrasyon ({MODEL_LABELS[best]}): Brier {fmt_dec(calibration['brier_test'], 4)} "
-          f"(bilgisiz referans {fmt_dec(calibration['brier_reference_prior'], 4)}, skill {fmt_dec(calibration['brier_skill'], 3)}); "
-          f"ortalama skor {fmt_dec(calibration['mean_predicted_test'])} vs gerçek oran {fmt_dec(calibration['positive_rate_test'])}; "
-          f"en büyük kutu sapması {fmt_dec(calibration['max_bin_gap_test'])}")
-    print(curve.assign(mean_predicted=curve["mean_predicted"].map(fmt_dec),
-                       observed_rate=curve["observed_rate"].map(fmt_dec)).to_string(index=False))
+    raw_oof = {name: oof[name].to_numpy() for name in TUNED_MODELS}
+    cal_oof = {name: calibrate_scores(pipelines[name], raw_oof[name]) for name in TUNED_MODELS}
+    calibration, curve = calibration_before_after(
+        y_test, raw_probs, {name: probs[name] for name in TUNED_MODELS}, oof["loan_status"], raw_oof, cal_oof,
+        float(y_train.mean()), best)
+    curve.to_csv(EVAL_DIR / "calibration_before_after.csv", index=False, float_format="%.6f")
+    _print(f"Kalibrasyon öncesi → sonrası (Platt; test Brier referansı {fmt_dec(calibration['brier_reference_prior_test'], 4)}, "
+           f"gerçek oran test {fmt_dec(calibration['positive_rate_test'], 3)})", calibration_display(calibration, results))
+    print("Testte 0,5 eşiği, ham skor → kalibre olasılık (P / R / F1):")
+    for name in TUNED_MODELS:
+        raw_half, cal_half = results[name]["uncalibrated"]["at_0_5"], results[name]["at_0_5"]
+        print(f"  {MODEL_LABELS[name]:<20} {fmt_dec(raw_half['precision'], 3)} / {fmt_dec(raw_half['recall'], 3)} / "
+              f"{fmt_dec(raw_half['f1'], 3)}  →  {fmt_dec(cal_half['precision'], 3)} / {fmt_dec(cal_half['recall'], 3)} / "
+              f"{fmt_dec(cal_half['f1'], 3)}")
 
     # 6) Açıklanabilirlik ----------------------------------------------------------
-    importance, explanation = importance_analysis(pipelines[best], X_test, y_test)
+    importance, explanation = importance_analysis(base_pipeline(pipelines[best]), X_test, y_test)  # SHAP: temel model
     importance.to_csv(EVAL_DIR / f"importance_{best}.csv", index=False, float_format="%.6f")
     _print(f"Özellik önemi ({MODEL_LABELS[best]}; SHAP sırasıyla)", pd.DataFrame({
         "Özellik": importance["label"],
@@ -826,7 +919,7 @@ def main(skip_ablation: bool = False) -> None:
         plot_confusion_matrices(results),
         plot_hpo_before_after(),
         plot_test_auc_ci(cv_test, differences, best),
-        plot_calibration(curve, calibration, probs[best], best),
+        plot_calibration_before_after(curve, calibration),
         plot_gain_importance(importance, best),
         plot_permutation_importance(importance, best),
         plot_shap_beeswarm(explanation, best),
@@ -835,8 +928,10 @@ def main(skip_ablation: bool = False) -> None:
 
     # 9) metrics.json ----------------------------------------------------------------
     metrics = {
-        "source": "Test seti, tek seferlik değerlendirme (Aşama 6). Eşikler train OOF'tan (models/threshold.json); "
-                  "test sonucuna göre hiçbir model/eşik değiştirilmedi.",
+        "source": "Test seti değerlendirmesi (Aşama 6; Karar 5 sonrası kalibre modellerle yeniden). Model, eşik ve "
+                  "kalibrasyon kararları train CV/OOF'a dayanır; test sonucuna göre hiçbir model/eşik değiştirilmedi. "
+                  "Eşikler: Aşama 5 OOF eşiklerinin kalibre ölçeğe dönüşümü (models/threshold.json); her modelin "
+                  "'uncalibrated' alanı kalibrasyon öncesi (temel model) sonuçlarıdır.",
         "best_model": best,
         "best_model_criterion": "Aşama 5 tuned CV ROC-AUC (test değil)",
         "test_rows": int(len(X_test)),
@@ -845,7 +940,7 @@ def main(skip_ablation: bool = False) -> None:
                       "differences_vs_best": differences},
         "timing": {"rows": N_TIMING_ROWS, "statistic": "medyan, tek satırlık DataFrame, ön işleme dahil (ms)"},
         "models": results,
-        "calibration": {"model": best, **calibration},
+        "calibration": calibration,
         "error_analysis": error_summary,
         "ablation": ablation,
     }

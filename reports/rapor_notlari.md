@@ -1,7 +1,7 @@
-# KrediRisk — Rapor notları (Aşama 2–6)
+# KrediRisk — Rapor notları (Aşama 2–6, Karar 5 dahil)
 
 Rapora geçecek sayılar ve yorumlar tek yerde. Her sayının kaynağı parantez içinde; sayılar Türkçe yazımla (ondalık virgül, binlik nokta).
-Komutlar: `python -m src.data`, `python -m src.baseline`, `python -m src.train`, `python -m src.evaluate` (hepsi `random_state = 42`, tekrar çalıştırılınca aynı sonuç; yalnızca tahmin süreleri makine yüküne göre oynar).
+Komutlar: `python -m src.data`, `python -m src.baseline`, `python -m src.train` (sonunda `src.calibration`), `python -m src.evaluate` (hepsi `random_state = 42`, tekrar çalıştırılınca aynı sonuç; yalnızca tahmin süreleri makine yüküne göre oynar).
 
 ---
 
@@ -79,30 +79,45 @@ Varsayılan parametreler, dengeleme yok. `StratifiedKFold(5, shuffle=True, rando
 | RF | 0,46 | 0,957 / 0,731 / 0,829 | 0,20 | 0,669 / 0,841 |
 | XGBoost | 0,69 | 0,955 / 0,740 / 0,834 | 0,34 | 0,671 / 0,862 |
 
-- **Model dosyaları:** LogReg < 0,01 MB, KNN 0,75 MB, RF 19,9 MB, XGBoost 0,8 MB. Hepsi 50 MB sınırının altında.
+- **Model dosyaları:** LogReg < 0,01 MB, KNN 0,75 MB, RF 19,9 MB, XGBoost 0,8 MB. Hepsi 50 MB sınırının altında; kalibrasyondan sonra da aynı.
+- Bu tablodaki eşikler Aşama 5'in ham skor ölçeğinde. Karar 5 bunları kalibre ölçeğe taşıdı; kararlar aynı (bkz. §6).
 - **En iyi model:** CV ROC-AUC'ye göre **XGBoost**. Bu seçim testten önce yapıldı.
 
-## 5. Test sonuçları (Aşama 6; `models/metrics.json`, `reports/evaluation/test_metrics.csv`)
+## 5. Test sonuçları (Aşama 6, kalibre modellerle; `models/metrics.json`, `reports/evaluation/test_metrics.csv`)
 
-Test seti tek seferlik kullanıldı (6.482 satır, temerrüt %21,88). Eşikler train OOF'tan alındı; test sonucuna göre hiçbir model veya eşik değiştirilmedi.
+Test seti 6.482 satır, temerrüt oranı %21,88. Model, eşik ve kalibrasyon kararları train CV/OOF'a dayanır; test sonucuna göre hiçbir model veya eşik değiştirilmedi.
+
+Karar 5'ten sonra modeller Platt ile kalibre (bkz. §6). Değerlendirme kalibre modellerle yeniden çalıştırıldı:
+- ROC-AUC, PR-AUC ve seçilen eşikteki kararlar kalibrasyon öncesiyle birebir aynı.
+- Değişenler: Brier, olasılıkların ölçeği ve "0,5" satırı. Bu satır artık kalibre olasılıkta 0,5.
+- "Seçilen" eşik, Aşama 5 eşiğinin kalibre ölçeğe dönüşümü; parantez içinde ham skordaki değeri.
 
 | Model | Eşik | Accuracy | Precision | Recall | F1 | ROC-AUC [%95 GA] | PR-AUC | Brier | Tahmin (ms) | Fit (sn) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Dummy | 0,5 | 0,781 | 0,000 | 0,000 | 0,000 | 0,500 | 0,219 | 0,219 | 14,9 | 0,16 |
-| LogReg | 0,5 | 0,799 | 0,527 | 0,796 | 0,634 | 0,876 [0,866–0,886] | 0,707 | 0,141 | 19,4 | 0,21 |
-| LogReg | 0,66 | 0,846 | 0,642 | 0,669 | 0,655 | 〃 | 〃 | 〃 | 〃 | 〃 |
-| KNN | 0,5 | 0,907 | 0,945 | 0,612 | 0,743 | 0,912 [0,903–0,922] | 0,846 | 0,079 | 18,2 | 0,11 |
-| KNN | 0,37 | 0,908 | 0,851 | 0,703 | 0,770 | 〃 | 〃 | 〃 | 〃 | 〃 |
-| RF | 0,5 | 0,937 | 0,973 | 0,732 | 0,835 | 0,942 [0,934–0,949] | 0,900 | 0,054 | 26,3 | 15,87 |
-| RF | 0,46 | 0,937 | 0,962 | 0,741 | 0,837 | 〃 | 〃 | 〃 | 〃 | 〃 |
-| XGBoost | 0,5 | 0,924 | 0,835 | 0,814 | 0,824 | **0,954 [0,947–0,960]** | **0,913** | 0,062 | 12,2 | 4,49 |
-| **XGBoost** | **0,69** | **0,938** | **0,953** | **0,751** | **0,840** | 〃 | 〃 | 〃 | 〃 | 〃 |
+| Dummy | 0,5 | 0,781 | 0,000 | 0,000 | 0,000 | 0,500 | 0,219 | 0,219 | 13,4 | 0,16 |
+| LogReg | 0,5 | 0,856 | 0,735 | 0,532 | 0,617 | 0,876 [0,866–0,886] | 0,707 | 0,105 | 21,3 | 0,21 |
+| LogReg | 0,358 (ham 0,66) | 0,846 | 0,642 | 0,669 | 0,655 | 〃 | 〃 | 〃 | 〃 | 〃 |
+| KNN | 0,5 | 0,907 | 0,946 | 0,612 | 0,743 | 0,912 [0,903–0,922] | 0,846 | 0,083 | 23,7 | 0,11 |
+| KNN | 0,394 (ham 0,37) | 0,908 | 0,851 | 0,703 | 0,770 | 〃 | 〃 | 〃 | 〃 | 〃 |
+| RF | 0,5 | 0,937 | 0,976 | 0,728 | 0,834 | 0,942 [0,934–0,949] | 0,900 | 0,053 | 39,9 | 15,87 |
+| RF | 0,434 (ham 0,46) | 0,937 | 0,962 | 0,741 | 0,837 | 〃 | 〃 | 〃 | 〃 | 〃 |
+| XGBoost | 0,5 | 0,937 | 0,951 | 0,752 | 0,840 | **0,954 [0,947–0,960]** | **0,913** | **0,050** | 18,1 | 4,49 |
+| **XGBoost** | **0,506 (ham 0,69)** | **0,938** | **0,953** | **0,751** | **0,840** | 〃 | 〃 | 〃 | 〃 | 〃 |
 
-- Tahmin süresi: tek satırlık başvuru, ön işleme dahil, 1000 çağrının medyanı. Dummy'nin de ≈ 15 ms sürmesi, sürenin çoğunun modelde değil pandas ön işlemesinde geçtiğini gösteriyor. Hepsi uygulama için fazlasıyla hızlı.
-- Fit süresi: seçilen adayın CV'deki ortalama eğitim süresi (train'in 4/5'i, tek çekirdek).
-- XGBoost karışıklık matrisleri:
-  - 0,5 eşiğinde: TP 1.154, FP 228, FN 264, TN 4.836.
-  - 0,69 eşiğinde: TP 1.065, FP 52, FN 353, TN 5.012.
+- **Kalibrasyon öncesi, ham skorda 0,5 eşiği** (P / R / F1):
+  - LogReg 0,527 / 0,796 / 0,634
+  - KNN 0,945 / 0,612 / 0,743
+  - RF 0,973 / 0,732 / 0,835
+  - XGBoost 0,835 / 0,814 / 0,824
+  - Brier önce: 0,141 / 0,079 / 0,054 / 0,062.
+- **Tahmin süresi:** tek satırlık başvuru, ön işleme ve kalibratör dahil, 1000 çağrının medyanı.
+  - Kalibrasyon öncesi ölçüm 12–26 ms'ydi. Sarmalayıcı (sklearn girdi kontrolleri) birkaç ms ekliyor; makine yükü de ölçümü oynatıyor.
+  - Dummy'nin de ≈ 13 ms sürmesi, sürenin çoğunun ön işlemede geçtiğini gösteriyor. Hepsi uygulama için yeterince hızlı.
+- **Fit süresi:** seçilen adayın CV'deki ortalama eğitim süresi (train'in 4/5'i, tek çekirdek). Kalibrasyon bunun üstüne 5 kat + 1 tam fit ekler; bir kez, train'de yapılır.
+- **XGBoost karışıklık matrisleri** (test):
+  - Kalibre 0,5 eşiğinde: TP 1.066, FP 55, FN 352, TN 5.009.
+  - Seçilen eşikte (0,506 = ham 0,69): TP 1.065, FP 52, FN 353, TN 5.012.
+  - Ham skorda 0,5 (kalibrasyon öncesi): TP 1.154, FP 228, FN 264, TN 4.836.
 
 ### Farklar anlamlı mı? (eşleşik bootstrap, 1000 örnek; `reports/evaluation/bootstrap_roc_auc.csv`)
 
@@ -128,29 +143,53 @@ Test seti tek seferlik kullanıldı (6.482 satır, temerrüt %21,88). Eşikler t
   - Sonuç: iyimserlik muhtemelen var ama bu test boyutuyla ayırt edilemeyecek kadar küçük. Rapordaki tarafsız tahmin test sonucudur.
 - **Sıralama tutarlı:** CV, OOF ve testte sıra aynı (XGBoost > RF > KNN > LogReg).
 
-## 6. Kalibrasyon (en iyi model; `reports/evaluation/calibration_xgb.csv`, `calibration_xgb.png`)
+## 6. Kalibrasyon (Karar 5: Platt / sigmoid, dört model; `src/calibration.py`, `reports/evaluation/calibration_before_after.csv`, `calibration_before_after.png`)
 
-- Brier (test) **0,0620**.
-  - Bilgisiz referans (herkese train temerrüt oranı): 0,1709 → Brier skill 0,637.
-  - Train OOF Brier: 0,0643.
-- Ortalama skor **0,293**, gerçek temerrüt oranı **0,219**. En büyük kutu sapması 0,232.
-- Orta bölgede model riski yaklaşık iki kat yüksek söylüyor (test kutuları):
+**Sorun (Aşama 6).** XGBoost test Brier 0,0620; ortalama skor 0,293, gerçek oran 0,219; en büyük kutu sapması 0,232. Orta bölgede risk ≈ 2 kat yüksek görünüyordu: skoru 0,42 olan grupta gerçek oran 0,18.
+- Neden: `scale_pos_weight = 3,57`. Temerrütler eğitimde 3,57 kat ağırlık aldığı için log-odds yukarı kayıyor.
+- Aynı sapma train OOF'ta da vardı, yani sistematik. LogReg ve RF'deki `class_weight` da aynı etkiyi yapıyor.
 
-| Ortalama skor | 0,038 | 0,073 | 0,116 | 0,176 | 0,265 | 0,416 | 0,837 |
-|---|---|---|---|---|---|---|---|
-| Gerçekleşen oran | 0,022 | 0,020 | 0,035 | 0,062 | 0,113 | 0,184 | 0,747 |
+**Karar (a): kalibre et.** Yalnızca train ile:
+`CalibratedClassifierCV(estimator=<tuned pipeline>, method="sigmoid", cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False)`
+- Aşama 5'tekiyle aynı katlarda OOF skorları alınır. Bunların logit'ine 2 parametreli lojistik eğri fit edilir: `p_kal = σ(A·logit(p) + B)`.
+- Temel model train'in tamamına yeniden fit edilir. Aşama 5 modelinin aynısı: train'de tahminler bit bit eşit.
+- `ensemble=False` → tek model; dosya boyutu değişmedi (RF 19,9 MB).
+- sklearn 1.10'da kalibratörün girdisi dört modelde de `logit(predict_proba)`. LogReg'de bu, `decision_function`'ın kendisi. Bu yüzden eşik dönüşümü dördünde de logit üzerinden yapıldı.
 
-- **Neden:** `scale_pos_weight = 3,57`. Temerrütler eğitimde 3,57 kat ağırlık aldığı için log-odds yukarı kayıyor. Aynı sapma train OOF'ta da var, yani sistematik; test şansı değil.
-- **Kalibrasyon tahmini** (yalnızca train OOF, 5 katlı CV; test kullanılmadı):
+**Eşik yeniden aranmadı, dönüştürüldü:** `t_kal = σ(A·logit(t) + B)`. A > 0 olduğu için dönüşüm artan ve kararlar korunur.
 
-| | Brier | ROC-AUC | Ortalama skor | Maks. kutu sapması |
+| Model | A (eğim) | B (sabit) | F1 eşiği ham → kalibre | F2 eşiği ham → kalibre |
 |---|---|---|---|---|
-| Ham skor | 0,0643 | 0,948 | 0,291 | 0,203 |
-| Kapalı form (odds / 3,57) | 0,0536 | 0,948 | 0,201 | 0,065 |
-| Platt (sigmoid) | 0,0531 | 0,948 | 0,219 | 0,017 |
-| Isotonic | 0,0529 | 0,947 | 0,219 | 0,008 |
+| LogReg | 1,031 | −1,268 | 0,66 → 0,358 | 0,40 → 0,156 |
+| KNN | 0,805 | −0,002 | 0,37 → 0,394 | 0,22 → 0,265 |
+| RF | 1,115 | −0,088 | 0,46 → 0,434 | 0,20 → 0,163 |
+| XGBoost | 1,142 | −0,890 | 0,69 → 0,506 | 0,34 → 0,161 |
 
-- Karar 5 bekliyor: kalibre etmek ya da "risk skoru" ifadesi (bkz. `PLAN.md` Aşama 6).
+**Doğrulama** (`tests/test_calibration.py`, `models/metrics.json`):
+- Dönüştürülmüş F1 ve F2 eşikleriyle kararlar birebir aynı: train OOF'ta, train `predict_proba` yolunda ve testte (karışıklık matrisleri aynı).
+- OOF ve test ROC-AUC / PR-AUC farkı 0.
+- Kalibre `predict_proba` formülle aynı. Fark en fazla 2,5e-8 (XGBoost'un float32 olasılıkları).
+
+**Sonuç** (Brier ve en büyük kutu sapması: düşük iyi):
+
+| Model | Brier OOF önce → sonra | Brier test önce → sonra | Ort. olasılık test önce → sonra (gerçek 0,219) | Maks. kutu sapması test önce → sonra |
+|---|---|---|---|---|
+| LogReg | 0,1405 → 0,1041 | 0,1407 → 0,1052 | 0,379 → 0,220 | 0,302 → 0,016 |
+| KNN | 0,0814 → 0,0852 | 0,0791 → 0,0829 | 0,197 → 0,217 | 0,149 → 0,187 |
+| RF | 0,0563 → 0,0555 | 0,0536 → 0,0527 | 0,237 → 0,221 | 0,063 → 0,026 |
+| XGBoost | 0,0643 → 0,0531 | 0,0620 → 0,0499 | 0,293 → 0,222 | 0,232 → 0,037 |
+
+- **LogReg:** B = −1,268 ≈ −log 3,57 = −1,273 ve A ≈ 1. Kalibratör, `class_weight="balanced"`'ın log-odds'a eklediği sabit kaymayı neredeyse birebir geri aldı. Test Brier skill 0,18 → 0,38.
+- **XGBoost:** Brier skill 0,637 → 0,708 (referans: herkese train temerrüt oranı, Brier 0,1709).
+  - Kalibre 0,5 eşiği eski F1 eşiğiyle neredeyse aynı kararı veriyor (seçilen eşik 0,506).
+  - F1-maks eşiğin 0,5'ten uzak olmasının nedeni zaten bu kaymaydı.
+- **RF:** `balanced_subsample` kaymayı az yapmıştı; küçük iyileşme.
+- **KNN: kötüleşti.** OOF Brier 0,0814 → 0,0852, test 0,0791 → 0,0829. Bu sonuç train OOF'ta, testten önce görüldü.
+  - KNN skorlarının %18,2'si tam 0 ya da 1, çünkü 31 komşunun hepsi aynı sınıf.
+  - p = 0 olan 4.571 başvurunun %1,5'i yine de temerrüde düştü. Logit'leri ±36'ya kırpıldığı için bu "emin" hatalar log-loss'a hâkim oluyor.
+  - Platt log-loss'u küçültürken eğimi düşürüyor (A = 0,805), orta bölge yukarı kayıyor. Log-loss 0,3695 → 0,3632 iyileşiyor ama Brier kötüleşiyor.
+  - Alternatif: isotonic, OOF'ta 0,0743 verirdi. Ama eşit skorlar ürettiği için "kararlar birebir aynı" garantisini bozar.
+- **Test yalnızca raporlama için:** kalibrasyon kararı Aşama 5 OOF'undaki sapmaya dayanıyor. Kalibratör testi hiç görmedi.
 
 ## 7. Açıklanabilirlik (XGBoost; `reports/evaluation/importance_xgb.csv`)
 
@@ -172,7 +211,15 @@ Test seti tek seferlik kullanıldı (6.482 satır, temerrüt %21,88). Eşikler t
   - Girişim amacı riski azaltıyor; ev tadilatı, borç birleştirme ve sağlık amacı artırıyor.
 - `src/explain.py`, `explain_row()` ile tek başvuru için 11 satırlık açıklama döndürüyor (one-hot katkıları ham özellikte toplanır). Toplanabilirlik testte doğrulandı: base + Σ katkı = ham skor, hata < 1e-4.
 
-## 8. Hata analizi (XGBoost, eşik 0,69; `reports/evaluation/error_*.csv`)
+**SHAP ve kalibrasyon.** SHAP açıklamaları kalibre edilmemiş temel XGBoost üzerinden yapılıyor. `explain_row` ve özet grafikler kalibre modeli alıp içindeki temel modeli açıklıyor.
+- **Neden geçerli?** Platt dönüşümü ham log-odds'un artan, doğrusal bir fonksiyonu:
+  - Kalibre log-odds = A · (base + Σ φᵢ) + B, A = 1,142 > 0.
+  - Bir katkının yönü (riski artırır / azaltır) ve katkıların büyüklük sıralaması kalibre olasılık için de aynı.
+  - Kalibre log-odds'a göre tam katkılar A · φᵢ olurdu: yalnızca ölçek %14 büyür, sıra değişmez.
+- **Olasılık ölçeğinde katkılar toplanmaz** (sigmoid doğrusal değil). Uygulamada katkılar log-odds birimiyle, sonuç ise kalibre olasılıkla gösterilmeli.
+- **Örnek başvuru** (30 yaş, 45.000 gelir, kiracı, C notu, 9.000 kredi): ham skor −1,743 log-odds → temel model 0,149 → kalibre olasılık 0,053.
+
+## 8. Hata analizi (XGBoost, eşik 0,506 = ham 0,69; `reports/evaluation/error_*.csv`)
 
 Kaçırılan temerrütler (FN = 353) yakalananlara değil, iyi müşterilere benziyor:
 
@@ -186,7 +233,7 @@ Kaçırılan temerrütler (FN = 353) yakalananlara değil, iyi müşterilere ben
 | Kiracı | %47,9 | %80,7 | %44,2 |
 | Konut kredili | %50,7 | %15,4 | %45,7 |
 | Geçmiş temerrüt kaydı | %23,2 | %35,5 | %12,4 |
-| Medyan model skoru | 0,346 | 0,993 | 0,088 |
+| Medyan kalibre olasılık | 0,165 | 0,992 | 0,028 |
 
 En tipik 5 profil, FN'lerin %51,8'ini oluşturuyor:
 
@@ -201,7 +248,7 @@ En tipik 5 profil, FN'lerin %51,8'ini oluşturuyor:
 - **Neden "güvenli" görünüyorlar?** Ortak nokta, düşük kredi/gelir oranı (< 0,20) ve iyi-orta not (A–C).
   - Bu profillerde temerrüt oranı %6–14, genel oranın (%22) altında.
   - Model bu gruplarda doğru biçimde düşük risk diyor; bu temerrütleri iyi müşterilerden ayıracak bilgi (başvuru sonrası olaylar gibi) veri setinde yok.
-- **FN'lerin %50,7'sinin skoru F2 eşiğinin (0,34) üstünde.** Daha düşük bir eşikle yakalanırlardı; bedeli daha çok yanlış alarm olurdu.
+- **FN'lerin %50,7'sinin olasılığı F2 eşiğinin (kalibre 0,161; ham 0,34) üstünde.** Daha düşük bir eşikle yakalanırlardı; bedeli daha çok yanlış alarm olurdu.
 
 ## 9. Ablation: kredi notu ve faiz olmadan (XGBoost, aynı parametreler; final model değişmez)
 
@@ -233,11 +280,13 @@ Lojistik regresyon tek bir doğrusal sınır çizer; bunları ancak elle türeti
 - KNN (0,912) arada kalıyor: yerel komşulukla doğrusal olmayanı yakalıyor ama tüm özelliklere aynı mesafe ağırlığını veriyor.
 
 **3. Eşik 0,5 yerine seçilen eşikle recall/precision nasıl değişti, banka açısından anlamı ne?**
-XGBoost'ta eşik 0,5 → 0,69 değişince:
+Kalibrasyon öncesi XGBoost'ta ham skorda eşik 0,5 → 0,69 değişince:
 - Precision 0,835 → 0,953, recall 0,814 → 0,751, F1 0,824 → 0,840.
 - Yanlış alarm 228 → 52, ama kaçırılan temerrüt 264 → 353.
 
-Eşiğin 0,5'in üstüne çıkması `scale_pos_weight`'in skorları yukarı kaydırmasını geri alıyor. F1 eşiği "riskli" dediğinin %95'inin gerçekten temerrüde düştüğü, iyi müşterinin yalnızca %1'ini reddeden temkinli bir çalışma noktası. Kaçırılan temerrüt banka için reddedilen iyi müşteriden çok daha pahalıysa F2 eşiği (0,34) daha uygun: OOF'ta recall 0,862, precision 0,671. Eşik bir iş kararıdır, modelin değil.
+F1-maks eşiğin 0,5'ten bu kadar uzak olmasının nedeni, `scale_pos_weight`'in skorları yukarı kaydırmasıydı. Platt kalibrasyonundan sonra aynı eşik 0,506'ya iniyor. Kalibre olasılıkta 0,5 neredeyse aynı kararı veriyor (precision 0,951, recall 0,752). Yani kalibre modelde "0,5" zaten temkinli çalışma noktasına denk geliyor.
+
+F1 eşiği temkinli bir çalışma noktası: "riskli" denenlerin %95'i gerçekten temerrüde düşüyor ve iyi müşterilerin yalnızca %1'i reddediliyor. Kaçırılan temerrüt banka için reddedilen iyi müşteriden çok daha pahalıysa F2 eşiği daha uygun (kalibre 0,161; ham 0,34): OOF'ta recall 0,862, precision 0,671. Eşik bir iş kararıdır, modelin değil.
 
 **4. En etkili özellikler hangileri, EDA bulgularıyla tutarlı mı?**
 Permutation importance ve SHAP aynı üçlüyü veriyor: kredi/gelir oranı, yıllık gelir, kredi notu. Ardından konut durumu (kiracı ↑, ev sahibi ↓) ve kredi amacı geliyor. Bu, EDA'daki en güçlü sinyallerle tutarlı: notun tekdüze artan riski, 0,30 oran eşiği, kiracı/ev sahibi farkı.
@@ -259,7 +308,7 @@ Not anlamlı ek bilgi taşıyor, ama model yalnızca başvuranın kendi bilgisiy
 - **Simüle veri izleri:** A/B notunda hiç geçmiş temerrüt kaydı yok; `loan_percent_income` 429 satırda hedefe bağlı sapma içeriyor (ham sütun kullanılmadı).
 - **Eksiklik bayrağı:** kaldırıldı (katkı gürültü düzeyinde). SMOTE denendi, kullanılmadı; SMOTENC denenmedi.
 - **HPO iyimserliği:** aynı katlar hem seçim hem raporlama için kullanıldı. Testte görünmedi (bkz. §5); iç içe CV yapılmadı.
-- **Kalibrasyon:** sınıf ağırlıkları skorları kaydırıyor; ham skor olasılık gibi okunmamalı (Karar 5).
+- **Kalibrasyon:** sınıf ağırlıklarının kaydırdığı skorlar Platt ile düzeltildi (Karar 5). KNN'de tam 0/1 skorlar yüzünden Brier biraz kötüleşti. Kalibre olasılık da bir tahmin: gerçek temerrüt oranı zamanla değişirse yeniden kalibrasyon gerekir.
 - **Kaçırılan temerrütler:** düşük oranlı, iyi notlu başvurular; veri setinde onları ayıracak bilgi yok.
 - **Arama uzayının sınırı:** KNN'nin en iyi k'sı ızgaranın sınırında (31); XGBoost'un en iyi iki adayı ≈ 1000 ağaç. Daha geniş uzay biraz daha iyi sonuç verebilirdi.
 - **Zaman boyutu yok:** veri tek kesit; ekonomik koşullar değişince başarının korunup korunmayacağı test edilemedi.

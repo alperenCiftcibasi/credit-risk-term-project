@@ -1,9 +1,10 @@
 """Açıklanabilirlik testleri: özellik etiketleri ve tek başvuru SHAP'i (src/explain.py)."""
 
 import joblib
-import numpy as np
 import pytest
+from scipy.special import expit
 
+from src.calibration import base_pipeline, calibration_coefficients, is_calibrated
 from src.config import MODELS_DIR
 from src.explain import (
     explain_row,
@@ -20,7 +21,7 @@ XGB_PATH = MODELS_DIR / "xgb.joblib"
 
 
 @pytest.fixture(scope="module")
-def xgb_pipeline():
+def xgb_model():
     if not XGB_PATH.exists():
         pytest.skip("xgb.joblib yok; önce python -m src.train")
     return joblib.load(XGB_PATH)
@@ -44,20 +45,36 @@ def test_one_hot_labels_and_sources():
     assert feature_label("cb_person_default_on_file_Y") == "Geçmiş temerrüt kaydı: Var"
 
 
-def test_explain_row_is_additive(xgb_pipeline, form_row):
-    """SHAP toplanabilirliği: base + Σ katkı = modelin ham skoru; sigmoid(ham skor) = olasılık."""
-    result = explain_row(xgb_pipeline, form_row)
-    margin = xgb_pipeline[-1].predict(xgb_pipeline[:-1].transform(form_row), output_margin=True)[0]
+def test_explain_row_is_additive(xgb_model, form_row):
+    """SHAP toplanabilirliği (temel model): base + Σ katkı = ham skor (log-odds); σ(ham skor) = skor.
+
+    Kalibre olasılık ham skorun artan bir fonksiyonu: σ(A · ham skor + B).
+    """
+    result = explain_row(xgb_model, form_row)
+    base = base_pipeline(xgb_model)
+    margin = base[-1].predict(base[:-1].transform(form_row), output_margin=True)[0]
     assert result.base_value + result.contributions["shap"].sum() == pytest.approx(margin, abs=1e-4)
     assert result.margin == pytest.approx(margin, abs=1e-4)
-    assert 1 / (1 + np.exp(-result.margin)) == pytest.approx(result.probability, abs=1e-5)
+    assert expit(result.margin) == pytest.approx(result.score, abs=1e-5)
+    if is_calibrated(xgb_model):
+        a, b = calibration_coefficients(xgb_model)
+        assert expit(a * result.margin + b) == pytest.approx(result.probability, abs=1e-5)
+    else:
+        assert result.probability == pytest.approx(result.score)
 
 
-def test_grouped_and_ungrouped_agree(xgb_pipeline, form_row):
-    explainer = make_explainer(xgb_pipeline)
-    grouped = explain_row(xgb_pipeline, form_row, explainer)
-    full = explain_row(xgb_pipeline, form_row, explainer, group_one_hot=False)
-    assert len(full.contributions) == len(transformed_feature_names(xgb_pipeline)) == 19
+def test_calibrated_and_base_models_give_same_explanation(xgb_model, form_row):
+    """SHAP kalibre edilmemiş temel modeli açıklar: kalibre model verilse de katkılar aynı."""
+    from_wrapper = explain_row(xgb_model, form_row).contributions
+    from_base = explain_row(base_pipeline(xgb_model), form_row).contributions
+    assert from_wrapper.equals(from_base)
+
+
+def test_grouped_and_ungrouped_agree(xgb_model, form_row):
+    explainer = make_explainer(xgb_model)
+    grouped = explain_row(xgb_model, form_row, explainer)
+    full = explain_row(xgb_model, form_row, explainer, group_one_hot=False)
+    assert len(full.contributions) == len(transformed_feature_names(xgb_model)) == 19
     assert len(grouped.contributions) == 11  # 10 ham özellik + hesaplanan kredi/gelir oranı
     assert grouped.contributions["shap"].sum() == pytest.approx(full.contributions["shap"].sum(), abs=1e-6)
     # |SHAP|'e göre azalan sıralı ve form değerleri okunaklı
@@ -68,10 +85,10 @@ def test_grouped_and_ungrouped_agree(xgb_pipeline, form_row):
     assert values["loan_percent_income"] == pytest.approx(9000 / 45000)
 
 
-def test_explain_row_rejects_multiple_rows(xgb_pipeline, clean_split):
+def test_explain_row_rejects_multiple_rows(xgb_model, clean_split):
     split, _ = clean_split
     with pytest.raises(ValueError):
-        explain_row(xgb_pipeline, split.X_test.head(2))
+        explain_row(xgb_model, split.X_test.head(2))
 
 
 def test_make_explainer_rejects_non_tree_models():
@@ -79,8 +96,8 @@ def test_make_explainer_rejects_non_tree_models():
         make_explainer(make_model_pipeline("logreg"))
 
 
-def test_gain_importance_sums_to_one(xgb_pipeline):
-    gain = gain_importance(xgb_pipeline)
-    assert list(gain.index) == transformed_feature_names(xgb_pipeline)
+def test_gain_importance_sums_to_one(xgb_model):
+    gain = gain_importance(xgb_model)
+    assert list(gain.index) == transformed_feature_names(xgb_model)
     assert gain.sum() == pytest.approx(1.0)
     assert (gain >= 0).all()

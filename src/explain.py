@@ -17,6 +17,12 @@ SHAP kısaca: bir tahmini toplamsal parçalara ayırır:
 
 Özellik isimleri pipeline'ın ``get_feature_names_out()`` çıktısından gelir (ör.
 ``person_home_ownership_RENT``) ve Türkçe etikete çevrilir ("Konut durumu: Kiracı").
+
+Kalibrasyon (Karar 5): kaydedilen modeller ``CalibratedClassifierCV``'dir (Platt). Buradaki her
+fonksiyon kalibre modeli de kabul eder ve İÇİNDEKİ temel modeli açıklar (``base_pipeline``).
+Kalibre olasılık = σ(A · ham skor + B), A > 0: ham skorun artan bir fonksiyonu. Bu yüzden bir
+katkının yönü (riski artırır / azaltır) ve katkıların büyüklük sıralaması kalibre olasılık için de
+geçerlidir. Kalibre log-odds'a göre tam katkılar A · SHAP olurdu: yalnızca ölçek değişir.
 """
 
 from __future__ import annotations
@@ -26,8 +32,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 import shap
-from sklearn.pipeline import Pipeline
 
+from src.calibration import base_pipeline
 from src.config import GRADE_ORDER
 from src.eda import CATEGORY_LABELS_TR, LABELS_TR
 
@@ -38,9 +44,9 @@ ONE_HOT_SOURCES = ("person_home_ownership", "loan_intent", "cb_person_default_on
 # ---------------------------------------------------------------------------
 # Özellik isimleri
 # ---------------------------------------------------------------------------
-def transformed_feature_names(pipeline: Pipeline) -> list[str]:
+def transformed_feature_names(model) -> list[str]:
     """Modelin gördüğü sütun isimleri: son adım (model) hariç pipeline'ın çıktısı."""
-    return [str(name) for name in pipeline[:-1].get_feature_names_out()]
+    return [str(name) for name in base_pipeline(model)[:-1].get_feature_names_out()]
 
 
 def source_feature(name: str) -> str:
@@ -86,13 +92,14 @@ def display_value(source: str, model_row: pd.Series, raw_row: pd.Series):
 # ---------------------------------------------------------------------------
 # Global önem: XGBoost gain
 # ---------------------------------------------------------------------------
-def gain_importance(pipeline: Pipeline) -> pd.Series:
+def gain_importance(model) -> pd.Series:
     """XGBoost "gain" önemi, toplamı 1 olacak biçimde.
 
     gain = özelliğin kullanıldığı bölünmelerde kaybın (loss) ORTALAMA azalışı. "Bu özellikle
     yapılan bir bölünme ne kadar iş görüyor?" sorusunu yanıtlar; kaç kez kullanıldığını değil
     (o "weight"/"total_gain"). Hiç kullanılmayan özellik 0 alır.
     """
+    pipeline = base_pipeline(model)
     booster = pipeline[-1].get_booster()
     scores = booster.get_score(importance_type="gain")
     names = transformed_feature_names(pipeline)
@@ -103,23 +110,25 @@ def gain_importance(pipeline: Pipeline) -> pd.Series:
 # ---------------------------------------------------------------------------
 # SHAP
 # ---------------------------------------------------------------------------
-def make_explainer(pipeline: Pipeline) -> shap.TreeExplainer:
+def make_explainer(model) -> shap.TreeExplainer:
     """Pipeline'ın son adımı (ağaç modeli) için TreeSHAP açıklayıcısı.
 
-    Uygulamada bir kez oluşturulup önbelleğe alınmalı (995 ağacı okumak birkaç yüz ms sürer).
+    Kalibre model verilirse içindeki temel model açıklanır (SHAP kalibre edilmemiş ham skoru
+    açıklar). Uygulamada bir kez oluşturulup önbelleğe alınmalı (995 ağacı okumak birkaç yüz ms sürer).
     """
-    model = pipeline[-1]
+    model = base_pipeline(model)[-1]
     if not hasattr(model, "get_booster") and not hasattr(model, "estimators_"):
         raise TypeError(f"TreeSHAP yalnızca ağaç modelleri içindir; gelen: {type(model).__name__}")
     return shap.TreeExplainer(model)
 
 
-def shap_explanation(pipeline: Pipeline, X: pd.DataFrame, explainer: shap.TreeExplainer | None = None,
+def shap_explanation(model, X: pd.DataFrame, explainer: shap.TreeExplainer | None = None,
                      *, turkish_labels: bool = True) -> shap.Explanation:
     """Çok satır için SHAP (beeswarm gibi özet grafikler için).
 
     ``X`` ham 10 sütunlu veri; ön işleme pipeline'ın kendi adımlarıyla yapılır.
     """
+    pipeline = base_pipeline(model)
     Xt = pipeline[:-1].transform(X)
     explanation = (explainer or make_explainer(pipeline))(Xt)
     if turkish_labels:
@@ -131,23 +140,25 @@ def shap_explanation(pipeline: Pipeline, X: pd.DataFrame, explainer: shap.TreeEx
 class RowExplanation:
     """Tek başvurunun açıklaması.
 
-    ``base_value + contributions["shap"].sum() == margin`` (log-odds) ve
-    ``probability == sigmoid(margin)``: SHAP'in toplanabilirlik özelliği.
+    ``base_value + contributions["shap"].sum() == margin`` (ham log-odds) ve
+    ``score == sigmoid(margin)``: SHAP'in toplanabilirlik özelliği (temel, kalibre edilmemiş model).
+    ``probability``: verilen modelin ``predict_proba`` çıktısı; kalibre modelde σ(A·margin + B).
     """
 
     base_value: float          # ortalama ham skor (log-odds)
     margin: float              # bu başvurunun ham skoru (log-odds)
-    probability: float         # modelin predict_proba çıktısı (kalibre edilmemiş skor)
+    score: float               # temel modelin skoru = sigmoid(margin) (kalibre edilmemiş)
+    probability: float         # kalibre olasılık (kalibre model verildiyse; değilse = score)
     contributions: pd.DataFrame  # feature, label, value, shap — |shap|'e göre azalan
 
 
-def explain_row(pipeline: Pipeline, row: pd.DataFrame, explainer: shap.TreeExplainer | None = None,
+def explain_row(model, row: pd.DataFrame, explainer: shap.TreeExplainer | None = None,
                 *, group_one_hot: bool = True) -> RowExplanation:
     """Tek satırlık başvuru için SHAP değerleri (Aşama 7: uygulamadaki açıklama).
 
     Parametreler
     ------------
-    pipeline : kaydedilmiş tam pipeline (ön işleme + ağaç modeli), ör. ``models/xgb.joblib``
+    model : kaydedilmiş model, ör. ``models/xgb.joblib`` (kalibre; SHAP içindeki temel modeli açıklar)
     row : formdan gelen 1 satırlık ham DataFrame (10 sütun, eğitimdekiyle aynı isimler)
     explainer : ``make_explainer`` ile önceden oluşturulmuş açıklayıcı (yoksa burada kurulur)
     group_one_hot : True ise one-hot sütunların katkıları ham özellikte toplanır
@@ -156,6 +167,7 @@ def explain_row(pipeline: Pipeline, row: pd.DataFrame, explainer: shap.TreeExpla
     """
     if len(row) != 1:
         raise ValueError(f"explain_row tek satır bekler; gelen: {len(row)} satır")
+    pipeline = base_pipeline(model)
     Xt = pipeline[:-1].transform(row)
     explanation = (explainer or make_explainer(pipeline))(Xt)
     values = np.asarray(explanation.values)[0]
@@ -178,5 +190,7 @@ def explain_row(pipeline: Pipeline, row: pd.DataFrame, explainer: shap.TreeExpla
     frame = frame.reindex(frame["shap"].abs().sort_values(ascending=False).index).reset_index(drop=True)
 
     margin = base_value + float(values.sum())
-    probability = float(pipeline.predict_proba(row)[0, 1])
-    return RowExplanation(base_value=base_value, margin=margin, probability=probability, contributions=frame)
+    score = float(pipeline.predict_proba(row)[0, 1])
+    probability = float(model.predict_proba(row)[0, 1])
+    return RowExplanation(base_value=base_value, margin=margin, score=score, probability=probability,
+                          contributions=frame)

@@ -4,17 +4,18 @@
   "best_model": "xgb",
   "models": {
     "logreg": {
-      "threshold": 0.66,
+      "threshold": 0.358089228151351,
+      "scale": "calibrated",
       "criterion": "f1",
       "at_f1_threshold": {
-        "threshold": 0.66,
+        "threshold": 0.358089228151351,
         "precision": 0.6559,
         "recall": 0.6684,
         "f1": 0.6621,
         "f2": 0.6659
       },
       "at_f2_threshold": {
-        "threshold": 0.4,
+        "threshold": 0.15636356629896148,
         "precision": 0.459,
         "recall": 0.8485,
         "f1": 0.5958,
@@ -22,26 +23,72 @@
       },
       "at_0_5": {
         "threshold": 0.5,
-        "precision": 0.5231,
-        "recall": 0.7862,
-        "f1": 0.6282,
-        "f2": 0.7144
+        "precision": 0.7559,
+        "recall": 0.5287,
+        "f1": 0.6222,
+        "f2": 0.5626
       },
       "oof_roc_auc": 0.8747,
-      "oof_pr_auc": 0.7167
+      "oof_pr_auc": 0.7167,
+      "calibration": {
+        "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
+        "input": "logit(predict_proba)",
+        "slope_a": 1.0309811081157685,
+        "intercept_b": -1.2675109206520465,
+        "formula": "p_kal = 1 / (1 + exp(-(a * logit(p) + b)))",
+        "oof_brier_before": 0.14050103694348523,
+        "oof_brier_after": 0.10408674438859762,
+        "oof_log_loss_before": 0.4372369731407409,
+        "oof_log_loss_after": 0.34074474901683005,
+        "oof_mean_before": 0.38046285470744784,
+        "oof_mean_after": 0.21869094631884226,
+        "positive_rate_train": 0.21869093994677363,
+        "oof_roc_auc_abs_diff": 0.0,
+        "decisions_identical": true,
+        "max_abs_formula_error_train": 0.0,
+        "fit_seconds": 3.2
+      },
+      "uncalibrated": {
+        "threshold": 0.66,
+        "criterion": "f1",
+        "at_f1_threshold": {
+          "threshold": 0.66,
+          "precision": 0.6559,
+          "recall": 0.6684,
+          "f1": 0.6621,
+          "f2": 0.6659
+        },
+        "at_f2_threshold": {
+          "threshold": 0.4,
+          "precision": 0.459,
+          "recall": 0.8485,
+          "f1": 0.5958,
+          "f2": 0.7254
+        },
+        "at_0_5": {
+          "threshold": 0.5,
+          "precision": 0.5231,
+          "recall": 0.7862,
+          "f1": 0.6282,
+          "f2": 0.7144
+        },
+        "oof_roc_auc": 0.8747,
+        "oof_pr_auc": 0.7167
+      }
     },
     "knn": {
-      "threshold": 0.37,
+      "threshold": 0.3939599157601177,
+      "scale": "calibrated",
       "criterion": "f1",
       "at_f1_threshold": {
-        "threshold": 0.37,
+        "threshold": 0.3939599157601177,
         "precision": 0.8482,
         "recall": 0.6947,
         "f1": 0.7638,
         "f2": 0.7208
       },
       "at_f2_threshold": {
-        "threshold": 0.22,
+        "threshold": 0.264739213886942,
         "precision": 0.6467,
         "recall": 0.7924,
         "f1": 0.7122,
@@ -49,26 +96,72 @@
       },
       "at_0_5": {
         "threshold": 0.5,
-        "precision": 0.9432,
-        "recall": 0.5974,
-        "f1": 0.7315,
-        "f2": 0.6446
+        "precision": 0.9434,
+        "recall": 0.5966,
+        "f1": 0.731,
+        "f2": 0.644
       },
       "oof_roc_auc": 0.9057,
-      "oof_pr_auc": 0.8388
+      "oof_pr_auc": 0.8388,
+      "calibration": {
+        "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
+        "input": "logit(predict_proba)",
+        "slope_a": 0.8054855779487804,
+        "intercept_b": -0.0020039942038853954,
+        "formula": "p_kal = 1 / (1 + exp(-(a * logit(p) + b)))",
+        "oof_brier_before": 0.0813637333332315,
+        "oof_brier_after": 0.08523670517983876,
+        "oof_log_loss_before": 0.36946266642472625,
+        "oof_log_loss_after": 0.36319459038706603,
+        "oof_mean_before": 0.19736256369807534,
+        "oof_mean_after": 0.21869093012342403,
+        "positive_rate_train": 0.21869093994677363,
+        "oof_roc_auc_abs_diff": 0.0,
+        "decisions_identical": true,
+        "max_abs_formula_error_train": 0.0,
+        "fit_seconds": 5.4
+      },
+      "uncalibrated": {
+        "threshold": 0.37,
+        "criterion": "f1",
+        "at_f1_threshold": {
+          "threshold": 0.37,
+          "precision": 0.8482,
+          "recall": 0.6947,
+          "f1": 0.7638,
+          "f2": 0.7208
+        },
+        "at_f2_threshold": {
+          "threshold": 0.22,
+          "precision": 0.6467,
+          "recall": 0.7924,
+          "f1": 0.7122,
+          "f2": 0.7582
+        },
+        "at_0_5": {
+          "threshold": 0.5,
+          "precision": 0.9432,
+          "recall": 0.5974,
+          "f1": 0.7315,
+          "f2": 0.6446
+        },
+        "oof_roc_auc": 0.9057,
+        "oof_pr_auc": 0.8388
+      }
     },
     "rf": {
-      "threshold": 0.46,
+      "threshold": 0.43372701688900167,
+      "scale": "calibrated",
       "criterion": "f1",
       "at_f1_threshold": {
-        "threshold": 0.46,
+        "threshold": 0.43372701688900167,
         "precision": 0.9568,
         "recall": 0.7312,
         "f1": 0.829,
         "f2": 0.7674
       },
       "at_f2_threshold": {
-        "threshold": 0.2,
+        "threshold": 0.16328958379576666,
         "precision": 0.6686,
         "recall": 0.8411,
         "f1": 0.745,
@@ -76,26 +169,72 @@
       },
       "at_0_5": {
         "threshold": 0.5,
-        "precision": 0.9704,
-        "recall": 0.722,
-        "f1": 0.828,
-        "f2": 0.761
+        "precision": 0.9739,
+        "recall": 0.7185,
+        "f1": 0.827,
+        "f2": 0.7583
       },
       "oof_roc_auc": 0.9368,
-      "oof_pr_auc": 0.892
+      "oof_pr_auc": 0.892,
+      "calibration": {
+        "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
+        "input": "logit(predict_proba)",
+        "slope_a": 1.1152901753141606,
+        "intercept_b": -0.08783233907858345,
+        "formula": "p_kal = 1 / (1 + exp(-(a * logit(p) + b)))",
+        "oof_brier_before": 0.05631737559966953,
+        "oof_brier_after": 0.05554673342443447,
+        "oof_log_loss_before": 0.20661084223134096,
+        "oof_log_loss_after": 0.2035564381179565,
+        "oof_mean_before": 0.23514195063061674,
+        "oof_mean_after": 0.21869095251211787,
+        "positive_rate_train": 0.21869093994677363,
+        "oof_roc_auc_abs_diff": 0.0,
+        "decisions_identical": true,
+        "max_abs_formula_error_train": 0.0,
+        "fit_seconds": 30.1
+      },
+      "uncalibrated": {
+        "threshold": 0.46,
+        "criterion": "f1",
+        "at_f1_threshold": {
+          "threshold": 0.46,
+          "precision": 0.9568,
+          "recall": 0.7312,
+          "f1": 0.829,
+          "f2": 0.7674
+        },
+        "at_f2_threshold": {
+          "threshold": 0.2,
+          "precision": 0.6686,
+          "recall": 0.8411,
+          "f1": 0.745,
+          "f2": 0.7998
+        },
+        "at_0_5": {
+          "threshold": 0.5,
+          "precision": 0.9704,
+          "recall": 0.722,
+          "f1": 0.828,
+          "f2": 0.761
+        },
+        "oof_roc_auc": 0.9368,
+        "oof_pr_auc": 0.892
+      }
     },
     "xgb": {
-      "threshold": 0.69,
+      "threshold": 0.5057874584756881,
+      "scale": "calibrated",
       "criterion": "f1",
       "at_f1_threshold": {
-        "threshold": 0.69,
+        "threshold": 0.5057874584756881,
         "precision": 0.955,
         "recall": 0.7404,
         "f1": 0.8341,
         "f2": 0.7752
       },
       "at_f2_threshold": {
-        "threshold": 0.34,
+        "threshold": 0.1614420252877472,
         "precision": 0.6709,
         "recall": 0.8623,
         "f1": 0.7546,
@@ -103,13 +242,59 @@
       },
       "at_0_5": {
         "threshold": 0.5,
-        "precision": 0.8369,
-        "recall": 0.7929,
-        "f1": 0.8143,
-        "f2": 0.8014
+        "precision": 0.9533,
+        "recall": 0.7411,
+        "f1": 0.8339,
+        "f2": 0.7756
       },
       "oof_roc_auc": 0.9481,
-      "oof_pr_auc": 0.904
+      "oof_pr_auc": 0.904,
+      "calibration": {
+        "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
+        "input": "logit(predict_proba)",
+        "slope_a": 1.1416380032220814,
+        "intercept_b": -0.8902957322720028,
+        "formula": "p_kal = 1 / (1 + exp(-(a * logit(p) + b)))",
+        "oof_brier_before": 0.06427609398977899,
+        "oof_brier_after": 0.05311410819480716,
+        "oof_log_loss_before": 0.22259082986498777,
+        "oof_log_loss_after": 0.18939617301985862,
+        "oof_mean_before": 0.29066869178848304,
+        "oof_mean_after": 0.21872400247926296,
+        "positive_rate_train": 0.21869093994677363,
+        "oof_roc_auc_abs_diff": 0.0,
+        "decisions_identical": true,
+        "max_abs_formula_error_train": 2.5395286651352933e-08,
+        "fit_seconds": 8.1
+      },
+      "uncalibrated": {
+        "threshold": 0.69,
+        "criterion": "f1",
+        "at_f1_threshold": {
+          "threshold": 0.69,
+          "precision": 0.955,
+          "recall": 0.7404,
+          "f1": 0.8341,
+          "f2": 0.7752
+        },
+        "at_f2_threshold": {
+          "threshold": 0.34,
+          "precision": 0.6709,
+          "recall": 0.8623,
+          "f1": 0.7546,
+          "f2": 0.8157
+        },
+        "at_0_5": {
+          "threshold": 0.5,
+          "precision": 0.8369,
+          "recall": 0.7929,
+          "f1": 0.8143,
+          "f2": 0.8014
+        },
+        "oof_roc_auc": 0.9481,
+        "oof_pr_auc": 0.904
+      }
     }
-  }
+  },
+  "calibration": "Karar 5: modeller Platt (sigmoid) ile kalibre edildi (src/calibration.py, yalnızca train). Eşikler kalibre ölçekte: Aşama 5 OOF eşikleri σ(a·logit(t) + b) ile dönüştürüldü, yeniden aranmadı; kararlar birebir aynı. Aşama 5 değerleri her modelin 'uncalibrated' alanında."
 }

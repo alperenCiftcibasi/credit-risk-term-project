@@ -11,7 +11,7 @@ import pytest
 
 from src.config import MODELS_DIR
 from src.models import TUNED_MODELS
-from src.train import MAX_MODEL_MB
+from src.train import MAX_MODEL_MB, uncalibrated_entry
 
 MODEL_PATHS = {name: MODELS_DIR / f"{name}.joblib" for name in TUNED_MODELS}
 
@@ -39,3 +39,4 @@ def test_threshold_and_params_files_are_consistent():
     for name, t in thresholds["models"].items():
         assert 0 < t["threshold"] < 1
         assert t["at_f2_threshold"]["threshold"] <= t["threshold"]  # F2 eşiği daha düşük (recall öncelikli)
+        assert 0 < uncalibrated_entry(t)["threshold"] < 1  # Aşama 5 (ham skor) eşiği de saklı

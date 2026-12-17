@@ -31,6 +31,7 @@ from src.train import (
     OOF_PATH,
     THRESHOLD_PATH,
     threshold_curve,
+    uncalibrated_entry,
     use_utf8_stdout,
 )
 
@@ -280,11 +281,15 @@ def plot_xgb_lr_n_estimators() -> plt.Figure:
 
 
 def plot_threshold_curve(model: str) -> plt.Figure:
-    """OOF olasılıklarında eşiğe göre precision / recall / F1; seçilen eşikler dikey çizgi."""
+    """OOF olasılıklarında eşiğe göre precision / recall / F1; seçilen eşikler dikey çizgi.
+
+    Aşama 5 grafiği: ham (kalibrasyon öncesi) skor ölçeğinde. Karar 5 eşikleri kalibre ölçeğe
+    taşıdı; buradaki eşikler ``uncalibrated`` kaydından okunur.
+    """
     set_plot_style()
     oof = pd.read_csv(OOF_PATH, index_col=0)
     curve = threshold_curve(oof["loan_status"], oof[model])
-    info = load_json(THRESHOLD_PATH)["models"][model]
+    info = uncalibrated_entry(load_json(THRESHOLD_PATH)["models"][model])
     t1, t2 = info["at_f1_threshold"], info["at_f2_threshold"]
 
     fig, ax = plt.subplots(figsize=(9, 4.8))
@@ -321,8 +326,10 @@ def plot_threshold_curve(model: str) -> plt.Figure:
 # Konsol özetleri
 # ---------------------------------------------------------------------------
 def threshold_display(thresholds: dict) -> pd.DataFrame:
+    """Aşama 5 eşik tablosu (ham skor ölçeği; kalibre kayıtlarda ``uncalibrated`` alanı okunur)."""
     rows = []
     for name, t in thresholds.items():
+        t = uncalibrated_entry(t)
         f1, f2, half = t["at_f1_threshold"], t["at_f2_threshold"], t["at_0_5"]
         rows.append(
             {
@@ -382,7 +389,7 @@ def main() -> None:
     if md_parts:
         TOP10_MD.write_text("\n".join(md_parts), encoding="utf-8")
 
-    print("\nEşikler (train OOF; test kullanılmadı)")
+    print("\nEşikler (train OOF, Aşama 5 ham skor ölçeği; test kullanılmadı)")
     print(threshold_display(thresholds["models"]).to_string(index=False))
 
     if L1_COEF_PATH.exists():
