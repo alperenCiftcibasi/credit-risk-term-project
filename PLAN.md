@@ -113,12 +113,14 @@ credit-risk-term-project/
 │   ├── rapor_notlari.md    # rapora geçecek sayılar ve analiz soruları (Aşama 2–6)
 │   └── rapor.pdf
 ├── app/
-│   ├── Home.py             # Streamlit giriş sayfası
-│   ├── pages/
-│   │   ├── 1_Veri_Kesfi.py
-│   │   ├── 2_Model_Karsilastirma.py
-│   │   └── 3_Kredi_Risk_Tahmini.py
-│   └── utils.py            # model/veri yükleme (cache), ortak fonksiyonlar
+│   ├── Home.py             # giriş dosyası (Streamlit Cloud da bunu çalıştırır): yalnızca yönlendirici,
+│   │                       #   st.set_page_config + st.navigation (Türkçe sayfa başlıkları) + pg.run()
+│   ├── app_pages/          # sayfalar (bilerek "pages/" değil: o ad Streamlit'in eski otomatik keşfine ayrılmış)
+│   │   ├── ana_sayfa.py            # "Ana Sayfa"
+│   │   ├── veri_kesfi.py           # "Veri Keşfi" (Aşama 7, ikinci kısım)
+│   │   ├── model_karsilastirma.py  # "Model Karşılaştırma" (Aşama 7, ikinci kısım)
+│   │   └── kredi_risk_tahmini.py   # "Kredi Risk Tahmini"
+│   └── utils.py            # model/veri yükleme (cache), doğrulama, risk bantları, hazır profiller, grafikler
 └── tests/
     ├── conftest.py         # ortak fixture'lar (temiz split, form satırı)
     ├── test_data.py        # temizlik sayıları, stratified split
@@ -128,7 +130,8 @@ credit-risk-term-project/
     ├── test_evaluate.py    # test metrikleri, eşleşik bootstrap, ablation pipeline'ı, metrics.json
     ├── test_calibration.py # Karar 5: eşik dönüşümünde kararlar aynı, ROC-AUC aynı, tek temel model
     ├── test_explain.py     # Türkçe özellik etiketleri, SHAP toplanabilirliği (tek başvuru)
-    └── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
+    ├── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
+    └── test_app.py         # Streamlit AppTest: gezinme, profiller, doğrulama, not → faiz; utils mantığı
 ```
 
 **Temel prensip:** Kaydedilen her model, ön işleme dahil **tam bir `Pipeline`**. Uygulama ham form girdisini doğrudan pipeline'a verir. Böylece eğitimdeki ve uygulamadaki dönüşümler birebir aynı olur (train/serve skew olmaz).
@@ -319,6 +322,7 @@ Test seti üzerinde, her model için:
 ### Aşama 7 — Streamlit Web Uygulaması (`app/`) — 20 puan
 Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource`, veriyi `@st.cache_data` ile yükler. Yollar `pathlib` ile repo köküne göre kurulur (Streamlit Cloud'da da çalışsın). Arayüz Türkçe olacak.
 - **joblib uyarısı:** kaydedilen pipeline özel sınıflara `src.preprocessing...` adresiyle başvurur. `streamlit run app/Home.py` yalnızca `app/` klasörünü `sys.path`'e koyar; bu yüzden `app/utils.py` repo kökünü (`Path(__file__).resolve().parents[1]`) `sys.path`'e eklemeli, yoksa `joblib.load` "No module named 'src'" hatası verir.
+- **Gezinme (17 Aralık 2026, onaylandı):** `pages/` klasörüyle otomatik menü ana dosyayı adıyla ("Home") gösterir. Menü Türkçe olsun diye `app/Home.py` yalnızca yönlendirici (`st.navigation`); sayfalar `app/app_pages/` altında, başlıklar "Ana Sayfa", "Veri Keşfi", "Model Karşılaştırma", "Kredi Risk Tahmini". Henüz yazılmamış sayfalar menüye eklenmez. Giriş dosyası (yerelde ve Streamlit Cloud'da) `app/Home.py`.
 
 1. **Ana Sayfa (`Home.py`):** proje özeti, problem, veri seti linki, en iyi modelin skoru (metric kartları), kullanım rehberi
 2. **Veri Keşfi:** interaktif plotly grafikleri. Değişken seçilip hedefe göre dağılım, kategorilere göre temerrüt oranı, filtreler (yaş aralığı, kredi amacı)
@@ -330,8 +334,15 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
    - Doğrulama: yaş 18–100, çalışma süresi 0–60 ve yaştan makul, gelir > 0; hatalı girişte açık uyarı
    - Sonuç: temerrüt olasılığı (plotly gauge), risk seviyesi (Düşük/Orta/Yüksek renkli), seçilen eşiğe göre "Onay önerilir / Riskli" kararı
    - **Dört modelin tahmini yan yana**: aynı başvuruya her model ne diyor
-   - **"Neden?" bölümü:** en iyi model için SHAP waterfall (bu başvuruda riski artıran/azaltan faktörler)
-   - Hazır örnek profiller ("düşük riskli öğrenci", "yüksek riskli başvuru" gibi butonlar), demoda hızlı gösterim için
+   - **"Neden?" bölümü:** en iyi model için SHAP katkıları (`src/explain.py` `explain_row`; one-hot sütunlar ham özellikte toplanır → 11 özellik). Kullanıcı kararıyla waterfall yerine **yatay bar**: en büyük 8 katkı, riski artıranlar kırmızı, azaltanlar mavi; birim log-odds, yön kalibre olasılık için de geçerli
+   - Hazır örnek profiller: test setinden gerçek başvurular (satır numaraları `app/utils.py`'de), demoda hızlı gösterim için
+
+   **Aşama 7, birinci kısım (17 Aralık 2026): Ana Sayfa + Kredi Risk Tahmini.** Uygulanan kararlar:
+   - Ana model kalibre XGBoost (`metrics.json` `best_model`). Dört model tabloda, her biri kendi eşiğiyle; eşik türü (temkinli = F1 / riski kaçırmama = F2) radio ile seçilir. KNN satırında `calibrated: false` notu.
+   - Kredi notu formun **üstünde** (form dışında, `on_change` callback'li): `st.form` içinde alan değişince betik yeniden çalışmaz ve `on_change` yasaktır. Callback faiz alanının key'ine o notun train medyanını yazar; medyanlar kayıtlı pipeline'daki `GradeMedianImputer`'dan okunur (eğitimdeki dolduruşla aynı sayı). Hazır profiller notu ve faizi birlikte yazar.
+   - Doğrulama (engeller): yaş 18–100, çalışma süresi 0–60 ve ≤ yaş − 14, gelir > 0, tutar > 0. Aralık uyarısı (engellemez, sarı): sayısal girdi ya da hesaplanan kredi/gelir oranı train'in %1–%99 aralığı dışında.
+   - Risk bantları (sabit, `app/utils.py`'de gerekçeli): Düşük < 0,15 ≤ Orta < 0,50 ≤ Yüksek. Train OOF'ta (kalibre XGBoost) bant payları %70,7 / %12,3 / %17,0, gerçek temerrüt oranları %4,0 / %22,9 / %95,3.
+   - Grafik renkleri açık ve koyu tema için ayrı (tarayıcı teması `st.context.theme`); referans paletten, doğrulayıcıdan geçti.
 5. **(Opsiyonel) Toplu tahmin:** CSV yükle → olasılıklar eklenmiş CSV indir
 
 - **Deploy (önerilir):** Streamlit Community Cloud (repo public, giriş dosyası `app/Home.py`). Canlı link README'nin en üstünde olsun. Yedek olarak README'ye ekran görüntüleri ve kısa bir GIF ekle.

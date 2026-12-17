@@ -38,3 +38,20 @@ CSV repoda bulunur (`data/raw/credit_risk_dataset.csv`). Kaggle'dan yeniden indi
 ```bash
 python -m src.download_data --force
 ```
+
+## Uygulamayı çalıştırma
+
+Repo kökünde, sanal ortam etkinken:
+
+```bash
+streamlit run app/Home.py
+```
+
+Tarayıcıda `http://localhost:8501` açılır. Uygulama eğitim yapmaz; `models/` altındaki kayıtlı
+modelleri ve `models/metrics.json`'u okur. Streamlit Community Cloud'da da giriş dosyası `app/Home.py`'dir.
+
+- `app/Home.py`: yalnızca yönlendirici (`st.navigation`, Türkçe sayfa başlıkları).
+- `app/app_pages/`: sayfalar (şimdilik **Ana Sayfa** ve **Kredi Risk Tahmini**).
+- `app/utils.py`: önbellekli yükleme, form doğrulama, risk bantları, hazır profiller.
+
+> Eğitim amaçlı bir projedir; gerçek kredi kararı için kullanılmamalıdır.
