@@ -30,7 +30,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Patch
 from matplotlib.ticker import FuncFormatter
 
-from src.config import FIGURES_DIR, RAW_DATA_PATH, TARGET
+from src.config import FIGURES_DIR, GRADE_ORDER, RAW_DATA_PATH, TARGET
 
 # ---------------------------------------------------------------------------
 # Sütun grupları ve Türkçe etiketler
@@ -53,7 +53,6 @@ CATEGORICAL_COLS = [
 # Tam sayı değerli sütunlar: histogramda her değer kendi çubuğunu alır (discrete),
 # aksi halde bölme sınırları değerlerin arasına düşüp "dikenli" görüntü oluşur.
 INTEGER_VALUED_COLS = ["person_age", "person_emp_length", "cb_person_cred_hist_length"]
-GRADE_ORDER = list("ABCDEFG")
 
 LABELS_TR = {
     "person_age": "Yaş",

@@ -16,6 +16,7 @@
 ## Komutlar
 - Kurulum (uygulama + geliştirme araçları): `pip install -r requirements-dev.txt`
 - Veri indirme / doğrulama: `python -m src.download_data` (`--force` ile yeniden indirir)
+- Temizlik + split özeti (`reports/cleaning_log.json` yazar): `python -m src.data`
 - Eğitim (tüm modeller + HPO + kayıt): `python -m src.train`
 - Değerlendirme / grafikler: `python -m src.evaluate`
 - Uygulama: `streamlit run app/Home.py`

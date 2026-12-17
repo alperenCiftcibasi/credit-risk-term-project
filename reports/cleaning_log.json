@@ -1,0 +1,52 @@
+{
+  "source_file": "credit_risk_dataset.csv",
+  "rows_before": 32581,
+  "default_rate_before": 0.2182,
+  "rules": [
+    {
+      "rule": "duplicate_rows",
+      "description": "Tekrarlı satır (12 sütunun hepsi birebir aynı; ilk kopya tutulur)",
+      "matched_in_raw": 165,
+      "removed": 165,
+      "removed_defaults": 19,
+      "rows_after": 32416
+    },
+    {
+      "rule": "age_over_max",
+      "description": "Yaş > 100",
+      "matched_in_raw": 5,
+      "removed": 5,
+      "removed_defaults": 0,
+      "rows_after": 32411
+    },
+    {
+      "rule": "emp_length_over_max",
+      "description": "Çalışma süresi > 60 yıl",
+      "matched_in_raw": 2,
+      "removed": 2,
+      "removed_defaults": 1,
+      "rows_after": 32409
+    },
+    {
+      "rule": "emp_length_over_age_minus_min_working_age",
+      "description": "Çalışma süresi > yaş − 14 (14 yaşından önce çalışmaya başlamış)",
+      "matched_in_raw": 2,
+      "removed": 0,
+      "removed_defaults": 0,
+      "rows_after": 32409
+    }
+  ],
+  "rows_after": 32409,
+  "removed_total": 172,
+  "removed_share": 0.0053,
+  "default_rate_after": 0.2187,
+  "split": {
+    "test_size": 0.2,
+    "random_state": 42,
+    "stratify": "loan_status",
+    "train_rows": 25927,
+    "test_rows": 6482,
+    "train_default_rate": 0.2187,
+    "test_default_rate": 0.2188
+  }
+}

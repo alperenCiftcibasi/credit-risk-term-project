@@ -62,3 +62,44 @@ RAW_COLUMNS = [
     "cb_person_default_on_file",
     "cb_person_cred_hist_length",
 ]
+
+# ---------------------------------------------------------------------------
+# Model girdisi (Aşama 3, EDA Karar 1)
+# ---------------------------------------------------------------------------
+# Ham veri setindeki oran sütunu. Model girdisine ALINMAZ: 429 satırda yalnızca
+# temerrütlerde görülen bir sapma içeriyor (hedefe bağlı iz = sızıntı riski).
+# Pipeline'ın ilk adımı bu sütunu (gelirse) düşürür ve aynı adla yeniden hesaplar.
+PERCENT_INCOME_COL = "loan_percent_income"
+
+# Uygulamanın formdan alıp modele göndereceği 10 ham özellik. Eğitimde de
+# pipeline tam olarak bu sütunlarla eğitilir; böylece eğitim girdisi = kullanım girdisi.
+RAW_FEATURES = [
+    "person_age",
+    "person_income",
+    "person_home_ownership",
+    "person_emp_length",
+    "loan_intent",
+    "loan_grade",
+    "loan_amnt",
+    "loan_int_rate",
+    "cb_person_default_on_file",
+    "cb_person_cred_hist_length",
+]
+
+# Kredi notunun doğal sırası (A en düşük risk). OrdinalEncoder bu sırayı kullanır.
+GRADE_ORDER = list("ABCDEFG")
+
+# ---------------------------------------------------------------------------
+# Kural tabanlı temizlik eşikleri (alan bilgisi; veriden öğrenilmez)
+# ---------------------------------------------------------------------------
+# Uygulamadaki form doğrulaması da aynı eşikleri kullanır: eğitimde silinen bir
+# değer kullanımda da kabul edilmez.
+MAX_AGE = 100           # yaş > 100 imkânsız kabul edilir
+MAX_EMP_LENGTH = 60     # 60 yıldan uzun çalışma süresi imkânsız kabul edilir
+MIN_WORKING_AGE = 14    # çalışma süresi > yaş − 14 ise kişi 14 yaşından önce çalışmaya başlamış olur
+
+# ---------------------------------------------------------------------------
+# Train/test ayrımı
+# ---------------------------------------------------------------------------
+TEST_SIZE = 0.2         # %80 train, %20 test (test sadece final değerlendirmede bir kez kullanılır)
+CLEANING_LOG_PATH = REPORTS_DIR / "cleaning_log.json"

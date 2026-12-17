@@ -78,6 +78,7 @@ credit-risk-term-project/
 ├── CLAUDE.md               # Claude Code için kurallar
 ├── requirements.txt        # uygulama + eğitim paketleri (sabit sürüm)
 ├── requirements-dev.txt    # -r requirements.txt + pytest, ipykernel, nbconvert
+├── pytest.ini              # pythonpath = . (testler "from src ..." import edebilsin)
 ├── .gitignore              # .venv, __pycache__, .ipynb_checkpoints, kaggle.json
 ├── .gitattributes          # ham CSV'nin satır sonları dönüştürülmez
 ├── data/
@@ -91,14 +92,15 @@ credit-risk-term-project/
 │   ├── config.py           # yollar, RANDOM_STATE=42, sütun listeleri
 │   ├── download_data.py    # Kaggle'dan indirme + doğrulama (python -m src.download_data)
 │   ├── eda.py              # EDA tabloları + grafikleri (01_eda.ipynb ve Veri Keşfi sayfası kullanır)
-│   ├── data.py             # yükleme + kural tabanlı temizlik
-│   ├── preprocessing.py    # özel transformer'lar + ColumnTransformer
+│   ├── data.py             # yükleme + kural tabanlı temizlik + split (python -m src.data)
+│   ├── preprocessing.py    # özel transformer'lar + iki preprocessor (doğrusal / ağaç)
 │   ├── models.py           # 4 model + arama uzayları
 │   ├── train.py            # CV, HPO, eşik seçimi, modelleri kaydetme
 │   └── evaluate.py         # metrikler, grafikler, metrics.json
 ├── models/                 # *.joblib (tam pipeline), metrics.json, best_params.json, threshold.json
 ├── reports/
 │   ├── figures/            # tüm png grafikler
+│   ├── cleaning_log.json   # kural kural silinen satırlar + split özeti (rapora girer)
 │   └── rapor.pdf
 ├── app/
 │   ├── Home.py             # Streamlit giriş sayfası
@@ -108,6 +110,9 @@ credit-risk-term-project/
 │   │   └── 3_Kredi_Risk_Tahmini.py
 │   └── utils.py            # model/veri yükleme (cache), ortak fonksiyonlar
 └── tests/
+    ├── conftest.py         # ortak fixture'lar (temiz split, form satırı)
+    ├── test_data.py        # temizlik sayıları, stratified split
+    ├── test_preprocessing.py  # sızıntı, NaN, tek satır, bilinmeyen kategori, joblib
     └── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
 ```
 
@@ -145,15 +150,17 @@ credit-risk-term-project/
 - Test seti **sadece en sonda bir kez** kullanılır. Model seçimi, HPO ve eşik seçimi train içindeki CV ile yapılır.
 
 **3c. Pipeline içi dönüşümler (yalnızca train'e fit edilir)**
-- **İlk adım:** oran hesaplayıcı (`FunctionTransformer` ya da küçük bir transformer): `loan_percent_income = loan_amnt / person_income` sütununu ekler (yuvarlamasız). Durumsuzdur, veriden bir şey öğrenmez. Uygulama da oranı ekranda göstermek için aynı fonksiyonu çağırır (Karar 1).
-- `GradeMedianImputer` (özel transformer): `loan_int_rate` eksiklerini train'deki aynı `loan_grade` grubunun medyanıyla doldurur. Faiz oranı nota bağlı olduğu için genel medyandan daha doğru (EDA: hata 0,79 puana karşı genel medyanda 2,69). Eksiklik bayrağı yok.
-- `person_emp_length` → `SimpleImputer(strategy="median", add_indicator=...)`. Bayrak preprocessor fonksiyonlarına parametre olarak verilir (ör. `emp_missing_indicator: bool`); açık/kapalı kararı Aşama 4'te (Karar 2)
+- **İlk adım:** `LoanPercentIncomeAdder` (küçük transformer): ham `loan_percent_income` girdide varsa düşürür, `loan_amnt / person_income` olarak yeniden hesaplar (yuvarlamasız). Durumsuzdur, veriden bir şey öğrenmez. Uygulama da oranı ekranda göstermek için aynı fonksiyonu (`compute_loan_percent_income`) çağırır (Karar 1).
+- `GradeMedianImputer` (özel transformer): `loan_int_rate` eksiklerini train'deki aynı `loan_grade` grubunun medyanıyla doldurur. Faiz oranı nota bağlı olduğu için genel medyandan daha doğru (EDA: hata 0,79 puana karşı genel medyanda 2,69). Görülmemiş/eksik not ya da train'de tamamen boş not grubu → genel medyan. Eksiklik bayrağı yok.
+- Özel transformer'lar `src/preprocessing.py`'de (joblib modeli Streamlit'te açabilsin), ikisi de `get_feature_names_out` destekler. Çıktı sütun sırası fit'teki sıraya sabitlenir.
+- `person_emp_length` → `SimpleImputer(strategy="median")`. Bayrak ayrı bir `MissingIndicator(features="all")` adımıyla eklenir (`add_indicator` yerine: doğrusal preprocessor'da bayrak ölçeklenmesin, 0/1 kalsın; eğitim katında hiç eksik olmasa da sütun üretilsin). Preprocessor fonksiyonlarına `emp_missing_indicator: bool` parametresiyle verilir; açık/kapalı kararı Aşama 4'te (Karar 2)
 - `cb_person_default_on_file` → 0/1
 - `loan_grade` → `OrdinalEncoder(categories=[["A","B","C","D","E","F","G"]])`
 - `person_home_ownership`, `loan_intent` → `OneHotEncoder(handle_unknown="ignore")`
 - Ölçek duyarlı modeller (LogReg, KNN) için: `person_income` ve `loan_amnt` → `log1p`, sonra tüm sayısallara `StandardScaler`
 - Ağaç modelleri (RF, XGBoost) için ölçekleme gerekmez. İki ayrı preprocessor fonksiyonu yaz: `make_linear_preprocessor()`, `make_tree_preprocessor()`
 - **Çıktılar:** `preprocessing.py`, dönüşüm sonrası özellik isimleri (`get_feature_names_out`)
+- **Durum:** ✅ tamamlandı. `python -m src.data` → `reports/cleaning_log.json` (32.581 → 32.409 satır; 165 tekrar + 5 yaş + 2 çalışma süresi; yaş − 14 kuralı ek satır yakalamadı). Train 25.927 / test 6.482, temerrüt oranı %21,87 / %21,88. Her iki preprocessor 19 sütun üretir (bayrakla 20). Testler: `tests/test_data.py`, `tests/test_preprocessing.py`.
 
 ### Aşama 4 — Modeller (`src/models.py`)
 Dört farklı öğrenme yaklaşımı + taban çizgisi:
@@ -205,6 +212,7 @@ Test seti üzerinde, her model için:
 
 ### Aşama 7 — Streamlit Web Uygulaması (`app/`) — 20 puan
 Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource`, veriyi `@st.cache_data` ile yükler. Yollar `pathlib` ile repo köküne göre kurulur (Streamlit Cloud'da da çalışsın). Arayüz Türkçe olacak.
+- **joblib uyarısı:** kaydedilen pipeline özel sınıflara `src.preprocessing...` adresiyle başvurur. `streamlit run app/Home.py` yalnızca `app/` klasörünü `sys.path`'e koyar; bu yüzden `app/utils.py` repo kökünü (`Path(__file__).resolve().parents[1]`) `sys.path`'e eklemeli, yoksa `joblib.load` "No module named 'src'" hatası verir.
 
 1. **Ana Sayfa (`Home.py`):** proje özeti, problem, veri seti linki, en iyi modelin skoru (metric kartları), kullanım rehberi
 2. **Veri Keşfi:** interaktif plotly grafikleri. Değişken seçilip hedefe göre dağılım, kategorilere göre temerrüt oranı, filtreler (yaş aralığı, kredi amacı)
