@@ -31,6 +31,7 @@
       "oof_roc_auc": 0.8747,
       "oof_pr_auc": 0.7167,
       "calibration": {
+        "applied": true,
         "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
         "input": "logit(predict_proba)",
         "slope_a": 1.0309811081157685,
@@ -46,7 +47,7 @@
         "oof_roc_auc_abs_diff": 0.0,
         "decisions_identical": true,
         "max_abs_formula_error_train": 0.0,
-        "fit_seconds": 3.2
+        "fit_seconds": 3.5
       },
       "uncalibrated": {
         "threshold": 0.66,
@@ -77,18 +78,17 @@
       }
     },
     "knn": {
-      "threshold": 0.3939599157601177,
-      "scale": "calibrated",
+      "threshold": 0.37,
       "criterion": "f1",
       "at_f1_threshold": {
-        "threshold": 0.3939599157601177,
+        "threshold": 0.37,
         "precision": 0.8482,
         "recall": 0.6947,
         "f1": 0.7638,
         "f2": 0.7208
       },
       "at_f2_threshold": {
-        "threshold": 0.264739213886942,
+        "threshold": 0.22,
         "precision": 0.6467,
         "recall": 0.7924,
         "f1": 0.7122,
@@ -96,57 +96,20 @@
       },
       "at_0_5": {
         "threshold": 0.5,
-        "precision": 0.9434,
-        "recall": 0.5966,
-        "f1": 0.731,
-        "f2": 0.644
+        "precision": 0.9432,
+        "recall": 0.5974,
+        "f1": 0.7315,
+        "f2": 0.6446
       },
       "oof_roc_auc": 0.9057,
       "oof_pr_auc": 0.8388,
+      "scale": "uncalibrated",
       "calibration": {
-        "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
-        "input": "logit(predict_proba)",
-        "slope_a": 0.8054855779487804,
-        "intercept_b": -0.0020039942038853954,
-        "formula": "p_kal = 1 / (1 + exp(-(a * logit(p) + b)))",
-        "oof_brier_before": 0.0813637333332315,
-        "oof_brier_after": 0.08523670517983876,
-        "oof_log_loss_before": 0.36946266642472625,
-        "oof_log_loss_after": 0.36319459038706603,
-        "oof_mean_before": 0.19736256369807534,
-        "oof_mean_after": 0.21869093012342403,
-        "positive_rate_train": 0.21869093994677363,
-        "oof_roc_auc_abs_diff": 0.0,
-        "decisions_identical": true,
-        "max_abs_formula_error_train": 0.0,
-        "fit_seconds": 5.4
-      },
-      "uncalibrated": {
-        "threshold": 0.37,
-        "criterion": "f1",
-        "at_f1_threshold": {
-          "threshold": 0.37,
-          "precision": 0.8482,
-          "recall": 0.6947,
-          "f1": 0.7638,
-          "f2": 0.7208
-        },
-        "at_f2_threshold": {
-          "threshold": 0.22,
-          "precision": 0.6467,
-          "recall": 0.7924,
-          "f1": 0.7122,
-          "f2": 0.7582
-        },
-        "at_0_5": {
-          "threshold": 0.5,
-          "precision": 0.9432,
-          "recall": 0.5974,
-          "f1": 0.7315,
-          "f2": 0.6446
-        },
-        "oof_roc_auc": 0.9057,
-        "oof_pr_auc": 0.8388
+        "applied": false,
+        "reason": "Kalibre edilmedi (Karar 5): sınıf ağırlığı yok, geri alınacak kayma yok; sigmoid train OOF Brier'i kötüleştirdi, isotonic 'kararlar aynı' garantisini bozar. Karar train OOF'a dayanır.",
+        "oof_brier": 0.0813637333332315,
+        "oof_mean": 0.19736256369807534,
+        "positive_rate_train": 0.21869093994677363
       }
     },
     "rf": {
@@ -177,6 +140,7 @@
       "oof_roc_auc": 0.9368,
       "oof_pr_auc": 0.892,
       "calibration": {
+        "applied": true,
         "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
         "input": "logit(predict_proba)",
         "slope_a": 1.1152901753141606,
@@ -192,7 +156,7 @@
         "oof_roc_auc_abs_diff": 0.0,
         "decisions_identical": true,
         "max_abs_formula_error_train": 0.0,
-        "fit_seconds": 30.1
+        "fit_seconds": 34.2
       },
       "uncalibrated": {
         "threshold": 0.46,
@@ -250,6 +214,7 @@
       "oof_roc_auc": 0.9481,
       "oof_pr_auc": 0.904,
       "calibration": {
+        "applied": true,
         "method": "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', cv=StratifiedKFold(5, shuffle=True, random_state=42), ensemble=False); yalnızca train",
         "input": "logit(predict_proba)",
         "slope_a": 1.1416380032220814,
@@ -265,7 +230,7 @@
         "oof_roc_auc_abs_diff": 0.0,
         "decisions_identical": true,
         "max_abs_formula_error_train": 2.5395286651352933e-08,
-        "fit_seconds": 8.1
+        "fit_seconds": 9.3
       },
       "uncalibrated": {
         "threshold": 0.69,
@@ -296,5 +261,10 @@
       }
     }
   },
-  "calibration": "Karar 5: modeller Platt (sigmoid) ile kalibre edildi (src/calibration.py, yalnızca train). Eşikler kalibre ölçekte: Aşama 5 OOF eşikleri σ(a·logit(t) + b) ile dönüştürüldü, yeniden aranmadı; kararlar birebir aynı. Aşama 5 değerleri her modelin 'uncalibrated' alanında."
+  "calibration": "Karar 5: yalnızca sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) Platt (sigmoid) ile kalibre edildi (src/calibration.py, yalnızca train). Bu modellerin eşikleri kalibre ölçekte: Aşama 5 OOF eşikleri σ(a·logit(t) + b) ile dönüştürüldü, yeniden aranmadı; kararlar birebir aynı; Aşama 5 değerleri 'uncalibrated' alanında. KNN kalibre edilmedi: ham tuned pipeline, eşikler Aşama 5 değerleri (scale = 'uncalibrated').",
+  "calibrated_models": [
+    "logreg",
+    "rf",
+    "xgb"
+  ]
 }

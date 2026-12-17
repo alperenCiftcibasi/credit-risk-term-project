@@ -1,7 +1,10 @@
-"""Karar 5: olasılık kalibrasyonu (Platt / sigmoid), dört model, yalnızca train verisiyle.
+"""Karar 5: olasılık kalibrasyonu (Platt / sigmoid), yalnızca train verisiyle.
+
+KURAL: yalnızca sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) kalibre edilir.
+KNN kalibre edilmez; kaydedilen model ham tuned pipeline, eşikleri Aşama 5 değerleri (0,37 / 0,22).
 
 Kullanım (repo kökünden):
-    python -m src.calibration                      # dört model, ≈ 1–2 dk
+    python -m src.calibration                      # dört model (KNN: ham kalır), ≈ 1 dk
     python -m src.calibration --models logreg xgb  # yalnızca seçilenler
 ``python -m src.train`` da sonunda bu adımı çağırır (HPO → eşik → kalibrasyon tek komut).
 
@@ -10,6 +13,7 @@ Sınıf ağırlıkları (LogReg/RF ``class_weight``, XGBoost ``scale_pos_weight 
 eğitimde daha ağır saydığı için modelin log-odds'unu yukarı kaydırır: XGBoost'un train OOF'taki
 ortalama skoru 0,29, gerçek temerrüt oranı 0,22. Sıralama (ROC-AUC) bundan etkilenmez ama skor
 "olasılık" diye okunamaz. Uygulama dört modeli yan yana gösterecek; ölçekleri de tutarlı olmalı.
+Kalibrasyonun amacı bu kaymayı geri almak olduğu için kural "sınıf ağırlığı varsa kalibre et"tir.
 
 NASIL? ``CalibratedClassifierCV(method="sigmoid", cv=StratifiedKFold(5, shuffle=True, random_state=42),
 ensemble=False)``:
@@ -34,15 +38,18 @@ Yani Aşama 5'te OOF'tan seçilen eşik aynı fonksiyondan geçirilir ve kararla
 Aynı nedenle ROC-AUC ve PR-AUC (yalnızca sıralamaya bakar) değişmez. İkisi de burada ve
 ``tests/test_calibration.py``'de doğrulanır.
 
-sklearn 1.10 ayrıntısı: sigmoid kalibratörün girdisi DÖRT MODELDE DE logit ölçeğindedir. sklearn
+sklearn 1.10 ayrıntısı: sigmoid kalibratörün girdisi HER MODELDE logit ölçeğindedir. sklearn
 önce ``predict_proba``'yı dener ve olasılığı logit'e çevirir (LogReg dahil; LogReg'de
 logit(predict_proba) zaten ``decision_function``'ın kendisi), ``predict_proba`` yoksa
-``decision_function``'ı kullanır. Bu yüzden eşik dönüşümü dört modelde de logit üzerinden yapılır.
+``decision_function``'ı kullanır. Bu yüzden eşik dönüşümü her modelde logit üzerinden yapılır.
 
-Sınırlılık (KNN): Platt log-loss'u küçültür. KNN skorlarının %18'i tam 0 ya da 1 (31 komşunun hepsi
-aynı sınıf); logit'leri ±36'ya kırpılır ve "kendinden emin" birkaç hata log-loss'a hâkim olur.
-Fit bu hataları yumuşatmak için eğimi düşürür (A < 1), orta bölgedeki skorlar yukarı kayar: KNN'de
-OOF log-loss çok az iyileşir ama Brier biraz kötüleşir. Diğer üç modelde böyle uç skor yok.
+NEDEN KNN KALİBRE EDİLMİYOR? (karar train OOF'a dayanır, testten önce verildi)
+- KNN'de sınıf ağırlığı yok; geri alınacak bir kayma yok: ham OOF ortalaması 0,197, gerçek oran 0,219.
+- Sigmoid OOF Brier'i kötüleştirdi (0,0814 → 0,0852). Platt log-loss'u küçültür; KNN skorlarının
+  %18'i tam 0 ya da 1 (31 komşunun hepsi aynı sınıf), logit'leri ±36'ya kırpılır ve "kendinden emin"
+  birkaç hata log-loss'a hâkim olur. Fit eğimi düşürür (A = 0,805), orta bölge yukarı kayar.
+- Isotonic OOF'ta daha iyiydi ama eşit skorlar (ties) üretir: "dönüştürülmüş eşikte kararlar
+  birebir aynı" garantisi bozulur.
 
 Sızıntı: yalnızca train kullanılır; test bu dosyada açılmaz.
 """
@@ -76,6 +83,12 @@ from src.train import (
 )
 
 CALIBRATION_METHOD = "sigmoid"
+# Kural: yalnızca sınıf ağırlığı kullanan modeller (tests/test_calibration.py kuralı modellerden doğrular).
+CALIBRATED_MODELS = ("logreg", "rf", "xgb")
+UNCALIBRATED_REASON = (
+    "Kalibre edilmedi (Karar 5): sınıf ağırlığı yok, geri alınacak kayma yok; sigmoid train OOF Brier'i "
+    "kötüleştirdi, isotonic 'kararlar aynı' garantisini bozar. Karar train OOF'a dayanır."
+)
 EPS = np.finfo(float).eps  # 0 ve 1 olasılıkların kırpılacağı pay (sklearn'ünkiyle aynı)
 METHOD_DESCRIPTION = (
     "Platt (sigmoid): CalibratedClassifierCV(method='sigmoid', "
@@ -98,6 +111,12 @@ def make_calibrated_model(pipeline) -> CalibratedClassifierCV:
 
 def is_calibrated(model) -> bool:
     return isinstance(model, CalibratedClassifierCV)
+
+
+def uses_class_weights(pipeline) -> bool:
+    """Model sınıf ağırlığı kullanıyor mu? (``class_weight`` ya da 1'den farklı ``scale_pos_weight``)"""
+    params = base_pipeline(pipeline)[-1].get_params()
+    return params.get("class_weight") is not None or params.get("scale_pos_weight") not in (None, 1, 1.0)
 
 
 def base_pipeline(model):
@@ -189,6 +208,7 @@ def calibrate_model(name: str, X, y, oof_raw: pd.Series, y_oof: pd.Series, stage
         "oof_roc_auc": round(float(auc_cal), 4),
         "oof_pr_auc": round(float(ap_cal), 4),
         "calibration": {
+            "applied": True,
             "method": METHOD_DESCRIPTION,
             "input": "logit(predict_proba)",
             "slope_a": a,
@@ -211,6 +231,30 @@ def calibrate_model(name: str, X, y, oof_raw: pd.Series, y_oof: pd.Series, stage
     return calibrated, entry
 
 
+def keep_uncalibrated(name: str, oof_raw: pd.Series, y_oof: pd.Series, stage5: dict) -> dict:
+    """Kural dışı model (KNN): kaydedilen model ham tuned pipeline, eşikler Aşama 5 değerleri.
+
+    Daha önce kalibre edildiyse içindeki temel model (Aşama 5 modelinin aynısı) geri yazılır;
+    böylece komut her durumda aynı sonucu verir.
+    """
+    path = MODELS_DIR / f"{name}.joblib"
+    model = joblib.load(path)
+    if is_calibrated(model):
+        joblib.dump(base_pipeline(model), path, compress=3)
+    p = oof_raw.to_numpy()
+    return {
+        **stage5,
+        "scale": "uncalibrated",
+        "calibration": {
+            "applied": False,
+            "reason": UNCALIBRATED_REASON,
+            "oof_brier": float(brier_score_loss(y_oof, p)),
+            "oof_mean": float(p.mean()),
+            "positive_rate_train": float(np.mean(y_oof)),
+        },
+    }
+
+
 # ---------------------------------------------------------------------------
 # Ana akış
 # ---------------------------------------------------------------------------
@@ -223,13 +267,20 @@ def main(models: tuple[str, ...] = TUNED_MODELS) -> None:
     oof = pd.read_csv(OOF_PATH, index_col=0).loc[X.index]
     if not np.array_equal(oof["loan_status"].to_numpy(), y.to_numpy()):
         raise RuntimeError("OOF dosyasının hedefi train ile hizalı değil")
-    print(f"Karar 5 kalibrasyonu (Platt / sigmoid): {len(X)} train satırı, modeller {list(models)}")
+    print(f"Karar 5 kalibrasyonu (Platt / sigmoid): {len(X)} train satırı; kural: yalnızca sınıf ağırlığı "
+          f"kullanan modeller {list(CALIBRATED_MODELS)}")
 
     rows = []
     for name in models:
         path = MODELS_DIR / f"{name}.joblib"
         size_before = path.stat().st_size / 1024**2
-        stage5 = uncalibrated_entry(thresholds["models"][name])
+        stage5 = {k: v for k, v in uncalibrated_entry(thresholds["models"][name]).items()
+                  if k not in ("scale", "calibration")}  # Aşama 5 kaydı (ham skor ölçeği)
+        if name not in CALIBRATED_MODELS:
+            thresholds["models"][name] = keep_uncalibrated(name, oof[name], oof["loan_status"], stage5)
+            print(f"  {MODEL_LABELS[name]:<20} kalibre edilmedi (sınıf ağırlığı yok): ham tuned pipeline, eşik "
+                  f"{fmt_dec(stage5['threshold'], 2)} / F2 {fmt_dec(stage5['at_f2_threshold']['threshold'], 2)}")
+            continue
         model, entry = calibrate_model(name, X, y, oof[name], oof["loan_status"], stage5)
         joblib.dump(model, path, compress=3)
         size_after = path.stat().st_size / 1024**2
@@ -255,14 +306,18 @@ def main(models: tuple[str, ...] = TUNED_MODELS) -> None:
               f"({c['fit_seconds']:.0f} sn)")
 
     thresholds["calibration"] = (
-        "Karar 5: modeller Platt (sigmoid) ile kalibre edildi (src/calibration.py, yalnızca train). "
-        "Eşikler kalibre ölçekte: Aşama 5 OOF eşikleri σ(a·logit(t) + b) ile dönüştürüldü, yeniden aranmadı; "
-        "kararlar birebir aynı. Aşama 5 değerleri her modelin 'uncalibrated' alanında."
+        "Karar 5: yalnızca sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) Platt (sigmoid) ile kalibre "
+        "edildi (src/calibration.py, yalnızca train). Bu modellerin eşikleri kalibre ölçekte: Aşama 5 OOF eşikleri "
+        "σ(a·logit(t) + b) ile dönüştürüldü, yeniden aranmadı; kararlar birebir aynı; Aşama 5 değerleri "
+        "'uncalibrated' alanında. KNN kalibre edilmedi: ham tuned pipeline, eşikler Aşama 5 değerleri "
+        "(scale = 'uncalibrated')."
     )
+    thresholds["calibrated_models"] = [m for m in TUNED_MODELS if m in CALIBRATED_MODELS]
     write_json(THRESHOLD_PATH, thresholds)
     print("\nKalibrasyon özeti (train OOF; kalibratör bu skorlara fit edildi, tarafsız ölçüm testte)")
     print(pd.DataFrame(rows).to_string(index=False))
-    print(f"\nYazıldı: models/<model>.joblib (kalibre), models/threshold.json ({time.perf_counter() - start:.0f} sn)")
+    print(f"\nYazıldı: models/<model>.joblib (kural gereği kalibre / ham), models/threshold.json "
+          f"({time.perf_counter() - start:.0f} sn)")
 
 
 if __name__ == "__main__":

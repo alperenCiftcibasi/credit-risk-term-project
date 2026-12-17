@@ -12,8 +12,8 @@ TEST SETİ BURADA, PROJEDE İLK VE TEK KEZ KULLANILIR. Kurallar:
 - Ablation ayrı bir analiz modelini train'de eğitir; final modeli DEĞİŞTİRMEZ.
 - Permutation importance, SHAP ve hata analizi testte yapılır: bunlar modeli değiştirmez,
   yalnızca görülmemiş veride modelin neye dayandığını ve nerede yanıldığını anlatır.
-- Karar 5 (kalibrasyon): kaydedilen modeller artık Platt ile kalibre (``src/calibration.py``,
-  yalnızca train). Bu değerlendirme kalibre modellerle yeniden çalıştırıldı; kalibrasyon öncesi
+- Karar 5 (kalibrasyon): sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) Platt ile kalibre
+  (``src/calibration.py``, yalnızca train); KNN ham tuned pipeline. Bu değerlendirme kalibre modellerle yeniden çalıştırıldı; kalibrasyon öncesi
   (içteki temel model) sonuçlar da yan yana raporlanır. Karar ve kalibratör testten bağımsızdır;
   test yalnızca "kalibrasyon görülmemiş veride de işe yarıyor mu?" sorusunu ölçer.
 
@@ -51,7 +51,7 @@ from sklearn.model_selection import cross_validate
 from sklearn.pipeline import Pipeline
 
 from src.baseline import BASELINE_CSV, fmt_dec, fmt_mean_std, fmt_signed
-from src.calibration import METHOD_DESCRIPTION, base_pipeline, calibrate_scores
+from src.calibration import CALIBRATED_MODELS, METHOD_DESCRIPTION, base_pipeline, calibrate_scores, is_calibrated
 from src.config import FIGURES_DIR, MODELS_DIR, RANDOM_STATE, REPORTS_DIR, USE_MISSING_INDICATOR
 from src.data import load_clean_split
 from src.eda import COLORS, DIVERGING_CMAP, SEQUENTIAL_CMAP, TARGET_LABELS_TR, fmt_int, fmt_num, fmt_pct, set_plot_style
@@ -475,6 +475,8 @@ def calibration_before_after(y_test, raw_test: dict, cal_test: dict, y_oof, raw_
                              train_positive_rate: float, best: str) -> tuple[dict, pd.DataFrame]:
     """Her model için kalibrasyon öncesi (temel model) ve sonrası, train OOF ve testte.
 
+    ``cal_oof`` / ``cal_test`` yalnızca kalibre modelleri içerir. Kalibre edilmeyen model (KNN) için
+    tek durum ("uncalibrated") raporlanır; anahtarlar soneksizdir (``brier``, ``mean_predicted`` ...).
     OOF "sonra": kalibratör bu OOF skorlarına fit edildi (2 parametre / 25.927 satır; iyimserlik
     ihmal edilebilir). Tarafsız kontrol testtir: kalibratör testi hiç görmedi.
     Brier referansı: herkese train temerrüt oranını söyleyen "bilgisiz" tahmin;
@@ -483,19 +485,25 @@ def calibration_before_after(y_test, raw_test: dict, cal_test: dict, y_oof, raw_
     reference = float(np.mean((np.asarray(y_test) - train_positive_rate) ** 2))
     models, curves = {}, []
     for name in raw_test:
-        models[name] = {}
-        for source, y, raw, cal in (("oof_train", y_oof, raw_oof[name], cal_oof[name]),
-                                    ("test", y_test, raw_test[name], cal_test[name])):
+        calibrated = name in cal_oof
+        models[name] = {"calibrated": calibrated}
+        for source, y, raw, cal in (("oof_train", y_oof, raw_oof[name], cal_oof.get(name)),
+                                    ("test", y_test, raw_test[name], cal_test.get(name))):
             entry = {}
-            for state, p in (("before", raw), ("after", cal)):
+            states = (("before", raw), ("after", cal)) if calibrated else (("uncalibrated", raw),)
+            for state, p in states:
                 stats, predicted, observed = calibration_stats(y, p)
-                entry.update({f"{key}_{state}": value for key, value in stats.items()})
+                suffix = f"_{state}" if calibrated else ""
+                entry.update({f"{key}{suffix}": value for key, value in stats.items()})
                 curves.append(pd.DataFrame({"model": name, "source": source, "state": state,
                                             "mean_predicted": predicted, "observed_rate": observed}))
             models[name][source] = entry
         test = models[name]["test"]
-        test["brier_skill_before"] = 1 - test["brier_before"] / reference
-        test["brier_skill_after"] = 1 - test["brier_after"] / reference
+        if calibrated:
+            test["brier_skill_before"] = 1 - test["brier_before"] / reference
+            test["brier_skill_after"] = 1 - test["brier_after"] / reference
+        else:
+            test["brier_skill"] = 1 - test["brier"] / reference
     summary = {
         "method": METHOD_DESCRIPTION,
         "best_model": best,
@@ -504,8 +512,10 @@ def calibration_before_after(y_test, raw_test: dict, cal_test: dict, y_oof, raw_
         "brier_reference_prior_test": reference,
         "bins": CALIBRATION_BINS,
         "strategy": "quantile",
+        "rule": "Yalnızca sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) kalibre edildi; KNN ham.",
+        "calibrated_models": [name for name in raw_test if name in cal_oof],
         "note": "before = içteki temel model (Aşama 5), after = Platt kalibre. OOF 'after' değerleri kalibratörün "
-                "fit edildiği skorlardır; tarafsız ölçüm testtir.",
+                "fit edildiği skorlardır; tarafsız ölçüm testtir. Kalibre edilmeyen modelde tek durum (soneksiz).",
         "models": models,
     }
     return summary, pd.concat(curves, ignore_index=True)
@@ -514,7 +524,20 @@ def calibration_before_after(y_test, raw_test: dict, cal_test: dict, y_oof, raw_
 def calibration_display(summary: dict, results: dict) -> pd.DataFrame:
     rows = []
     for name, m in summary["models"].items():
-        oof, test, unc = m["oof_train"], m["test"], results[name]["uncalibrated"]
+        oof, test = m["oof_train"], m["test"]
+        if not m["calibrated"]:
+            rows.append({
+                "Model": MODEL_LABELS[name],
+                "Eşik ham → kalibre": f"{fmt_dec(results[name]['threshold'], 2)} (kalibre edilmedi)",
+                "Kararlar aynı": "—",
+                "|Δ ROC-AUC| (test)": "—",
+                "Brier OOF önce → sonra": f"{fmt_dec(oof['brier'], 4)} (ham)",
+                "Brier test önce → sonra": f"{fmt_dec(test['brier'], 4)} (ham)",
+                "Ort. olasılık test önce → sonra": f"{fmt_dec(test['mean_predicted'], 3)} (ham)",
+                "Maks. kutu sapması test önce → sonra": f"{fmt_dec(test['max_bin_gap'], 3)} (ham)",
+            })
+            continue
+        unc = results[name]["uncalibrated"]
         rows.append({
             "Model": MODEL_LABELS[name],
             "Eşik ham → kalibre": f"{fmt_dec(unc['threshold'], 2)} → {fmt_dec(results[name]['threshold'], 3)}",
@@ -531,8 +554,9 @@ def calibration_display(summary: dict, results: dict) -> pd.DataFrame:
 def plot_calibration_before_after(curve: pd.DataFrame, summary: dict) -> plt.Figure:
     """2 × 4 küçük çoklu grafik: satırlar train OOF / test, sütunlar modeller.
 
-    Gri kesikli = kalibrasyon öncesi (temel model), renkli = sonrası (Platt). Köşegen = mükemmel
-    kalibrasyon: kutudaki ortalama olasılık, kutudaki gerçek temerrüt oranına eşit.
+    Gri kesikli = kalibrasyon öncesi (temel model), renkli = sonrası (Platt). Kalibre edilmeyen modelde
+    (KNN) yalnızca ham eğri çizilir. Köşegen = mükemmel kalibrasyon: kutudaki ortalama olasılık,
+    kutudaki gerçek temerrüt oranına eşit.
     """
     set_plot_style()
     sources = (("oof_train", "Train OOF (5 kat)"), ("test", "Test seti"))
@@ -542,10 +566,14 @@ def plot_calibration_before_after(curve: pd.DataFrame, summary: dict) -> plt.Fig
             ax = axes[row, col]
             ax.plot([0, 1], [0, 1], color=INK_2, lw=1, linestyle=(0, (4, 3)), zorder=1)
             stats = summary["models"][name][source]
-            for state, color, style, face, label in (
+            calibrated = summary["models"][name]["calibrated"]
+            lines = (
                 ("before", "#9a9a9a", (0, (4, 2)), "white", f"Önce · Brier {fmt_dec(stats['brier_before'], 4)}"),
                 ("after", MODEL_COLORS[name], "-", MODEL_COLORS[name], f"Sonra · Brier {fmt_dec(stats['brier_after'], 4)}"),
-            ):
+            ) if calibrated else (
+                ("uncalibrated", MODEL_COLORS[name], "-", MODEL_COLORS[name], f"Ham · Brier {fmt_dec(stats['brier'], 4)}"),
+            )
+            for state, color, style, face, label in lines:
                 part = curve[(curve["model"] == name) & (curve["source"] == source) & (curve["state"] == state)]
                 ax.plot(part["mean_predicted"], part["observed_rate"], linestyle=style, lw=2, color=color, marker="o",
                         ms=5.5, markerfacecolor=face, markeredgecolor=color, markeredgewidth=1.4, label=label, zorder=3)
@@ -555,15 +583,17 @@ def plot_calibration_before_after(curve: pd.DataFrame, summary: dict) -> plt.Fig
             ax.yaxis.set_major_formatter(DEC1)
             ax.legend(loc="upper left", fontsize=8.5)
             if row == 0:
-                ax.set_title(MODEL_LABELS[name], loc="left")
+                ax.set_title(MODEL_LABELS[name] + ("" if calibrated else " (kalibre edilmedi)"), loc="left")
             if col == 0:
                 ax.set_ylabel(f"{source_label}\nGerçekleşen temerrüt oranı")
             if row == len(sources) - 1:
                 ax.set_xlabel("Ortalama olasılık (kutu içinde)")
     fig.suptitle("Kalibrasyon öncesi ve sonrası (Platt / sigmoid; 10 eşit doluluklu kutu)", x=0.01, ha="left")
-    fig.text(0.01, -0.015,
+    fig.text(0.01, -0.03,
              "Köşegen: mükemmel kalibrasyon. Köşegenin altı: model riski olduğundan yüksek söylüyor. "
-             "Kalibratör yalnızca train OOF skorlarına fit edildi; tarafsız kontrol alttaki test satırı.",
+             "Kalibratör yalnızca train OOF skorlarına fit edildi; tarafsız kontrol alttaki test satırı.\n"
+             "Kural: yalnızca sınıf ağırlığı kullanan modeller kalibre edildi. KNN'de ağırlık yok; sigmoid train OOF "
+             "Brier'i kötüleştirdiği için ham bırakıldı (Karar 5).",
              fontsize=8.5, color=INK_2)
     fig.tight_layout()
     _save(fig, "calibration_before_after.png")
@@ -782,8 +812,8 @@ def main(skip_ablation: bool = False) -> None:
 
     # 1) Tahminler ve metrikler ---------------------------------------------------
     pipelines = load_pipelines(X_train, y_train)
-    probs = {name: pipe.predict_proba(X_test)[:, 1] for name, pipe in pipelines.items()}  # kalibre olasılık
-    # Kalibrasyon öncesi skorlar (içteki temel model = Aşama 5 modeli): öncesi / sonrası karşılaştırması
+    probs = {name: pipe.predict_proba(X_test)[:, 1] for name, pipe in pipelines.items()}  # uygulamanın göreceği olasılık
+    # Kalibrasyon öncesi skorlar (içteki temel model = Aşama 5 modeli; KNN'de modelin kendisi)
     raw_probs = {name: base_pipeline(pipelines[name]).predict_proba(X_test)[:, 1] for name in TUNED_MODELS}
     results = {}
     for name, pipe in pipelines.items():
@@ -798,9 +828,9 @@ def main(skip_ablation: bool = False) -> None:
             "at_threshold": threshold_metrics(y_test, probs[name], threshold) if threshold is not None else None,
             "predict_ms": single_row_latency_ms(pipe, X_test),
             "cv_fit_seconds": cv_fit_seconds(name),
-            "calibrated": name in TUNED_MODELS,
+            "calibrated": is_calibrated(pipe),
         }
-        if name in TUNED_MODELS:
+        if results[name]["calibrated"]:
             results[name]["uncalibrated"] = uncalibrated_comparison(
                 y_test, raw_probs[name], probs[name], uncalibrated_entry(thresholds[name])["threshold"], threshold)
             if not results[name]["uncalibrated"]["decisions_identical_at_threshold"]:
@@ -851,18 +881,21 @@ def main(skip_ablation: bool = False) -> None:
         print(f"  − {MODEL_LABELS[name]:<20} {fmt_signed(diff['mean'], 4)}  %95 GA [{fmt_signed(diff['ci95'][0], 4)}, "
               f"{fmt_signed(diff['ci95'][1], 4)}]  fark ≤ 0 olan örnek payı {fmt_pct(diff['share_not_better'])}")
 
-    # 5) Kalibrasyon (Karar 5): öncesi / sonrası, dört model, train OOF + test ----------
+    # 5) Kalibrasyon (Karar 5): öncesi / sonrası, train OOF + test --------------------
+    calibrated_names = [name for name in TUNED_MODELS if results[name]["calibrated"]]
+    if calibrated_names != list(CALIBRATED_MODELS):
+        print(f"  UYARI: kayıtlı kalibre modeller {calibrated_names}, kural {list(CALIBRATED_MODELS)}")
     oof = pd.read_csv(OOF_PATH, index_col=0)
     raw_oof = {name: oof[name].to_numpy() for name in TUNED_MODELS}
-    cal_oof = {name: calibrate_scores(pipelines[name], raw_oof[name]) for name in TUNED_MODELS}
+    cal_oof = {name: calibrate_scores(pipelines[name], raw_oof[name]) for name in calibrated_names}
     calibration, curve = calibration_before_after(
-        y_test, raw_probs, {name: probs[name] for name in TUNED_MODELS}, oof["loan_status"], raw_oof, cal_oof,
+        y_test, raw_probs, {name: probs[name] for name in calibrated_names}, oof["loan_status"], raw_oof, cal_oof,
         float(y_train.mean()), best)
     curve.to_csv(EVAL_DIR / "calibration_before_after.csv", index=False, float_format="%.6f")
     _print(f"Kalibrasyon öncesi → sonrası (Platt; test Brier referansı {fmt_dec(calibration['brier_reference_prior_test'], 4)}, "
            f"gerçek oran test {fmt_dec(calibration['positive_rate_test'], 3)})", calibration_display(calibration, results))
     print("Testte 0,5 eşiği, ham skor → kalibre olasılık (P / R / F1):")
-    for name in TUNED_MODELS:
+    for name in calibrated_names:
         raw_half, cal_half = results[name]["uncalibrated"]["at_0_5"], results[name]["at_0_5"]
         print(f"  {MODEL_LABELS[name]:<20} {fmt_dec(raw_half['precision'], 3)} / {fmt_dec(raw_half['recall'], 3)} / "
               f"{fmt_dec(raw_half['f1'], 3)}  →  {fmt_dec(cal_half['precision'], 3)} / {fmt_dec(cal_half['recall'], 3)} / "
@@ -928,9 +961,10 @@ def main(skip_ablation: bool = False) -> None:
 
     # 9) metrics.json ----------------------------------------------------------------
     metrics = {
-        "source": "Test seti değerlendirmesi (Aşama 6; Karar 5 sonrası kalibre modellerle yeniden). Model, eşik ve "
+        "source": "Test seti değerlendirmesi (Aşama 6; Karar 5 sonrası kayıtlı modellerle yeniden: LogReg, RF, XGBoost "
+                  "Platt ile kalibre, KNN ham; her modelde 'calibrated' alanı). Model, eşik ve "
                   "kalibrasyon kararları train CV/OOF'a dayanır; test sonucuna göre hiçbir model/eşik değiştirilmedi. "
-                  "Eşikler: Aşama 5 OOF eşiklerinin kalibre ölçeğe dönüşümü (models/threshold.json); her modelin "
+                  "Eşikler: kalibre modellerde Aşama 5 OOF eşiklerinin kalibre ölçeğe dönüşümü, KNN'de Aşama 5 eşiği (models/threshold.json); kalibre modellerin "
                   "'uncalibrated' alanı kalibrasyon öncesi (temel model) sonuçlarıdır.",
         "best_model": best,
         "best_model_criterion": "Aşama 5 tuned CV ROC-AUC (test değil)",

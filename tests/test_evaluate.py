@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.calibration import CALIBRATED_MODELS
 from src.evaluate import (
     ABLATION_DROP,
     METRICS_PATH,
@@ -70,14 +71,22 @@ def test_metrics_json_is_consistent():
         at = m["at_threshold"]
         assert at["tp"] + at["fp"] + at["fn"] + at["tn"] == metrics["test_rows"]
         assert m["predict_ms"]["median"] > 0
-        # Karar 5: kalibrasyon sıralamayı ve dönüştürülmüş eşikteki kararları değiştirmedi (testte de)
+        # Karar 5: yalnızca sınıf ağırlığı kullanan modeller kalibre; KNN ham
+        cal = metrics["calibration"]["models"][name]
+        assert m["calibrated"] == cal["calibrated"] == (name in CALIBRATED_MODELS)
+        if not m["calibrated"]:
+            assert "uncalibrated" not in m
+            assert m["brier"] == pytest.approx(cal["test"]["brier"])
+            assert {"brier", "mean_predicted", "max_bin_gap"} <= set(cal["oof_train"])
+            continue
+        # Kalibrasyon sıralamayı ve dönüştürülmüş eşikteki kararları değiştirmedi (testte de)
         unc = m["uncalibrated"]
         assert unc["decisions_identical_at_threshold"]
         assert unc["roc_auc_abs_diff"] < 1e-9
         assert unc["threshold"] == thresholds["models"][name]["uncalibrated"]["threshold"]
-        cal = metrics["calibration"]["models"][name]
         for source in ("oof_train", "test"):
             assert {"brier_before", "brier_after"} <= set(cal[source])
         assert m["brier"] == pytest.approx(cal["test"]["brier_after"])
         assert unc["brier"] == pytest.approx(cal["test"]["brier_before"])
     assert metrics["models"]["dummy"]["roc_auc"] == pytest.approx(0.5)
+    assert metrics["models"]["dummy"]["calibrated"] is False

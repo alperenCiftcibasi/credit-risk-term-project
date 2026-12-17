@@ -1,5 +1,5 @@
 {
-  "source": "Test seti değerlendirmesi (Aşama 6; Karar 5 sonrası kalibre modellerle yeniden). Model, eşik ve kalibrasyon kararları train CV/OOF'a dayanır; test sonucuna göre hiçbir model/eşik değiştirilmedi. Eşikler: Aşama 5 OOF eşiklerinin kalibre ölçeğe dönüşümü (models/threshold.json); her modelin 'uncalibrated' alanı kalibrasyon öncesi (temel model) sonuçlarıdır.",
+  "source": "Test seti değerlendirmesi (Aşama 6; Karar 5 sonrası kayıtlı modellerle yeniden: LogReg, RF, XGBoost Platt ile kalibre, KNN ham; her modelde 'calibrated' alanı). Model, eşik ve kalibrasyon kararları train CV/OOF'a dayanır; test sonucuna göre hiçbir model/eşik değiştirilmedi. Eşikler: kalibre modellerde Aşama 5 OOF eşiklerinin kalibre ölçeğe dönüşümü, KNN'de Aşama 5 eşiği (models/threshold.json); kalibre modellerin 'uncalibrated' alanı kalibrasyon öncesi (temel model) sonuçlarıdır.",
   "best_model": "xgb",
   "best_model_criterion": "Aşama 5 tuned CV ROC-AUC (test değil)",
   "test_rows": 6482,
@@ -59,8 +59,8 @@
       },
       "at_threshold": null,
       "predict_ms": {
-        "median": 13.4273499934352,
-        "p95": 25.04915999743389
+        "median": 16.019349997804966,
+        "p95": 30.89882000786019
       },
       "cv_fit_seconds": 0.160187,
       "calibrated": false,
@@ -98,8 +98,8 @@
         "tn": 4535
       },
       "predict_ms": {
-        "median": 21.287700001266785,
-        "p95": 36.33881000787369
+        "median": 20.179249993816484,
+        "p95": 36.18240999276168
       },
       "cv_fit_seconds": 0.207961,
       "calibrated": true,
@@ -129,23 +129,23 @@
     },
     "knn": {
       "label": "KNN",
-      "threshold": 0.3939599157601177,
+      "threshold": 0.37,
       "roc_auc": 0.9122292484129797,
       "pr_auc": 0.8462434758419468,
-      "brier": 0.08288517102882163,
+      "brier": 0.07911780266903543,
       "at_0_5": {
         "threshold": 0.5,
-        "accuracy": 0.9074359765504474,
-        "precision": 0.9455337690631809,
+        "accuracy": 0.9072817031780315,
+        "precision": 0.9445048966267682,
         "recall": 0.61212976022567,
-        "f1": 0.7431506849315068,
+        "f1": 0.7428326914848096,
         "tp": 868,
-        "fp": 50,
+        "fp": 51,
         "fn": 550,
-        "tn": 5014
+        "tn": 5013
       },
       "at_threshold": {
-        "threshold": 0.3939599157601177,
+        "threshold": 0.37,
         "accuracy": 0.908053070040111,
         "precision": 0.8506825938566553,
         "recall": 0.7031029619181947,
@@ -156,30 +156,11 @@
         "tn": 4889
       },
       "predict_ms": {
-        "median": 23.689699999522418,
-        "p95": 48.123944996768834
+        "median": 24.878199998056516,
+        "p95": 39.808359999733504
       },
       "cv_fit_seconds": 0.108752,
-      "calibrated": true,
-      "uncalibrated": {
-        "threshold": 0.37,
-        "roc_auc": 0.9122292484129797,
-        "pr_auc": 0.8462434758419468,
-        "brier": 0.07911780266903543,
-        "at_0_5": {
-          "threshold": 0.5,
-          "accuracy": 0.9072817031780315,
-          "precision": 0.9445048966267682,
-          "recall": 0.61212976022567,
-          "f1": 0.7428326914848096,
-          "tp": 868,
-          "fp": 51,
-          "fn": 550,
-          "tn": 5013
-        },
-        "decisions_identical_at_threshold": true,
-        "roc_auc_abs_diff": 0.0
-      },
+      "calibrated": false,
       "roc_auc_ci95": [
         0.9028508657843967,
         0.9216451709461067
@@ -214,8 +195,8 @@
         "tn": 5023
       },
       "predict_ms": {
-        "median": 39.932400002726354,
-        "p95": 65.27016500622267
+        "median": 40.6624000024749,
+        "p95": 63.19395499158417
       },
       "cv_fit_seconds": 15.869561,
       "calibrated": true,
@@ -272,8 +253,8 @@
         "tn": 5012
       },
       "predict_ms": {
-        "median": 18.14955000008922,
-        "p95": 31.722619990614472
+        "median": 17.622949999349657,
+        "p95": 32.937039997341344
       },
       "cv_fit_seconds": 4.487908,
       "calibrated": true,
@@ -310,9 +291,16 @@
     "brier_reference_prior_test": 0.17090386580026312,
     "bins": 10,
     "strategy": "quantile",
-    "note": "before = içteki temel model (Aşama 5), after = Platt kalibre. OOF 'after' değerleri kalibratörün fit edildiği skorlardır; tarafsız ölçüm testtir.",
+    "rule": "Yalnızca sınıf ağırlığı kullanan modeller (LogReg, RF, XGBoost) kalibre edildi; KNN ham.",
+    "calibrated_models": [
+      "logreg",
+      "rf",
+      "xgb"
+    ],
+    "note": "before = içteki temel model (Aşama 5), after = Platt kalibre. OOF 'after' değerleri kalibratörün fit edildiği skorlardır; tarafsız ölçüm testtir. Kalibre edilmeyen modelde tek durum (soneksiz).",
     "models": {
       "logreg": {
+        "calibrated": true,
         "oof_train": {
           "brier_before": 0.14050103694348523,
           "mean_predicted_before": 0.38046285470744784,
@@ -333,26 +321,21 @@
         }
       },
       "knn": {
+        "calibrated": false,
         "oof_train": {
-          "brier_before": 0.0813637333332315,
-          "mean_predicted_before": 0.19736256369807534,
-          "max_bin_gap_before": 0.16114872927111445,
-          "brier_after": 0.08523670517983876,
-          "mean_predicted_after": 0.21869093012342403,
-          "max_bin_gap_after": 0.19976568095109015
+          "brier": 0.0813637333332315,
+          "mean_predicted": 0.19736256369807534,
+          "max_bin_gap": 0.16114872927111445
         },
         "test": {
-          "brier_before": 0.07911780266903543,
-          "mean_predicted_before": 0.1971458083747541,
-          "max_bin_gap_before": 0.14899162331989946,
-          "brier_after": 0.08288517102882163,
-          "mean_predicted_after": 0.21744410605266762,
-          "max_bin_gap_after": 0.1869053469622871,
-          "brier_skill_before": 0.5370625333806018,
-          "brier_skill_after": 0.5150187467047102
+          "brier": 0.07911780266903543,
+          "mean_predicted": 0.1971458083747541,
+          "max_bin_gap": 0.14899162331989946,
+          "brier_skill": 0.5370625333806018
         }
       },
       "rf": {
+        "calibrated": true,
         "oof_train": {
           "brier_before": 0.05631737559966953,
           "mean_predicted_before": 0.23514195063061674,
@@ -373,6 +356,7 @@
         }
       },
       "xgb": {
+        "calibrated": true,
         "oof_train": {
           "brier_before": 0.06427609398977899,
           "mean_predicted_before": 0.29066869178848304,

@@ -7,13 +7,41 @@ Modeller henüz eğitilmediyse (``python -m src.train``) testler atlanır.
 import json
 
 import joblib
+import numpy as np
 import pytest
 
+from src.calibration import is_calibrated
 from src.config import MODELS_DIR
 from src.models import TUNED_MODELS
 from src.train import MAX_MODEL_MB, uncalibrated_entry
 
 MODEL_PATHS = {name: MODELS_DIR / f"{name}.joblib" for name in TUNED_MODELS}
+
+
+def test_all_models_share_predict_proba_interface(clean_split):
+    """Uygulama dört modeli aynı biçimde kullanacak: joblib.load → predict_proba → p ≥ eşik.
+
+    Kalibre (CalibratedClassifierCV) ya da ham (Pipeline) olması fark etmez; eşik her zaman
+    modelin kendi predict_proba ölçeğindedir (threshold.json). metrics.json'daki "calibrated"
+    alanı kayıtlı nesneyle tutarlı olmalı.
+    """
+    if not all(p.exists() for p in MODEL_PATHS.values()):
+        pytest.skip("modeller yok; önce python -m src.train")
+    split, _ = clean_split
+    X = split.X_test.head(200)
+    thresholds = json.loads((MODELS_DIR / "threshold.json").read_text(encoding="utf-8"))["models"]
+    metrics_path = MODELS_DIR / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))["models"] if metrics_path.exists() else {}
+    for name in TUNED_MODELS:
+        model = joblib.load(MODEL_PATHS[name])
+        proba = model.predict_proba(X)
+        assert proba.shape == (len(X), 2)
+        assert np.allclose(proba.sum(axis=1), 1.0)
+        assert ((proba >= 0) & (proba <= 1)).all()
+        decisions = proba[:, 1] >= thresholds[name]["threshold"]
+        assert decisions.dtype == bool and 0 < decisions.sum() < len(X)
+        if name in metrics:
+            assert metrics[name]["calibrated"] == is_calibrated(model), name
 
 
 @pytest.mark.parametrize("name", TUNED_MODELS)
