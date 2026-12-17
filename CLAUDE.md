@@ -20,7 +20,7 @@
 - Baseline CV + bayrak/dengesizlik deneyleri (`reports/*_cv.csv`, boxplot): `python -m src.baseline`
 - Eğitim (tüm modeller + HPO + kayıt, ≈ 10 dk, ilerleme `reports/logs/hpo.log`): `python -m src.train`
 - HPO tabloları/grafikleri (yeniden eğitmeden): `python -m src.hpo_report`
-- Değerlendirme / grafikler: `python -m src.evaluate`
+- Değerlendirme (test seti tek seferlik, ≈ 2 dk; `models/metrics.json`, `reports/evaluation/`, grafikler): `python -m src.evaluate` (`--skip-ablation` ile daha kısa)
 - Uygulama: `streamlit run app/Home.py`
 - Test: `pytest -q`
 

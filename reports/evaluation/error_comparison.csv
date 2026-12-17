@@ -1,0 +1,12 @@
+Özellik,Kaçırılan temerrüt (FN),Yakalanan temerrüt (TP),İyi müşteri (TN)
+Başvuru sayısı,353,1.065,5.012
+Medyan gelir,54.000,38.000,60.000
+Medyan kredi / gelir oranı,"0,136","0,300","0,133"
+Medyan faiz (%),"11,8","14,3","10,6"
+Medyan kredi tutarı,7.200,10.000,8.000
+Not A veya B,"%55,5","%32,7","%74,2"
+Kiracı (RENT),"%47,9","%80,7","%44,2"
+Konut kredili (MORTGAGE),"%50,7","%15,4","%45,7"
+Geçmiş temerrüt kaydı var,"%23,2","%35,5","%12,4"
+Medyan çalışma süresi (yıl),"4,0","3,0","4,0"
+Medyan model skoru,"0,346","0,993","0,088"

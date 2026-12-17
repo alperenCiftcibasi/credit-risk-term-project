@@ -99,6 +99,7 @@ credit-risk-term-project/
 │   ├── baseline.py         # Aşama 4 deneyleri: baseline CV, bayrak, dengesizlik (python -m src.baseline)
 │   ├── train.py            # HPO, OOF eşik seçimi, modelleri kaydetme (python -m src.train)
 │   ├── hpo_report.py       # Aşama 5 tabloları + grafikleri (python -m src.hpo_report)
+│   ├── explain.py          # özellik etiketleri, gain önemi, SHAP (tek başvuru: explain_row)
 │   └── evaluate.py         # metrikler, grafikler, metrics.json
 ├── models/                 # *.joblib (tam pipeline), metrics.json, best_params.json, threshold.json
 ├── reports/
@@ -107,6 +108,8 @@ credit-risk-term-project/
 │   ├── baseline_cv.csv     # Aşama 4 tabloları (+ *_folds.csv, missing_indicator_cv, overfitting_cv, imbalance_cv)
 │   ├── hpo/                # Aşama 5: <model>_cv_results.csv, hpo_comparison.csv, top10.md, oof_probabilities.csv
 │   ├── logs/hpo.log        # HPO ilerleme günlüğü
+│   ├── evaluation/         # Aşama 6: test metrikleri, bootstrap, kalibrasyon, önem, hata analizi tabloları
+│   ├── rapor_notlari.md    # rapora geçecek sayılar ve analiz soruları (Aşama 2–6)
 │   └── rapor.pdf
 ├── app/
 │   ├── Home.py             # Streamlit giriş sayfası
@@ -121,6 +124,8 @@ credit-risk-term-project/
     ├── test_preprocessing.py  # sızıntı, NaN, tek satır, bilinmeyen kategori, joblib
     ├── test_models.py      # model pipeline'ları, SMOTE yalnızca fit'te, sınıf ağırlıkları, CV katları
     ├── test_train.py       # arama bütçeleri/uzayları, cv_results tablosu, eşik hesabı
+    ├── test_evaluate.py    # test metrikleri, eşleşik bootstrap, ablation pipeline'ı, metrics.json
+    ├── test_explain.py     # Türkçe özellik etiketleri, SHAP toplanabilirliği (tek başvuru)
     └── test_smoke.py       # model yüklenip örnek başvuruya olasılık dönüyor mu
 ```
 
@@ -292,6 +297,13 @@ Test seti üzerinde, her model için:
   - Opsiyonel ablation: `loan_grade` ve `loan_int_rate` (bankanın kendi risk değerlendirmesi) çıkarılınca performans ne kadar düşüyor?
 - **Model seçimi** CV ROC-AUC'ye göre yapılır, test sonucu sadece raporlanır.
 - **Çıktılar:** `models/metrics.json`, `reports/figures/*.png`
+- **Uygulama (17 Aralık 2026):** `python -m src.evaluate` (≈ 2 dk; `--skip-ablation` ile daha kısa). Test seti burada bir kez kullanılır; test sonucuna göre hiçbir model/eşik değiştirilmez.
+  - Eklenenler: tek satır tahmin süresi (1000 çağrının medyanı), test ROC-AUC için 1000 örnekli **eşleşik bootstrap** %95 GA, CV–test karşılaştırması, en iyi model için **kalibrasyon eğrisi + Brier**, testten 2000 satırla SHAP, **hata analizi** (kaçırılan temerrütlerin profilleri), **ablation** (not + faiz olmadan)
+  - `src/explain.py`: özellik isimleri `get_feature_names_out`'tan Türkçe etikete; `explain_row()` tek başvurunun SHAP değerlerini döndürür (Aşama 7 "Neden?" bölümü)
+  - Çıktılar: `models/metrics.json`, `reports/evaluation/` (test_metrics, cv_vs_test, bootstrap, calibration, importance, error_* tabloları), grafikler `roc_curves`, `pr_curves`, `confusion_matrices`, `hpo_before_after`, `test_roc_auc_ci`, `calibration_xgb`, `importance_gain_xgb`, `importance_permutation_xgb`, `shap_beeswarm_xgb`; `notebooks/02_modeling.ipynb` (çıktıları gösterir); `reports/rapor_notlari.md` (rapora geçecek sayılar + analiz soruları)
+  - CV boxplot (model kararlılığı): Aşama 4 `baseline_cv_boxplot.png` + `hpo_before_after.png`'deki kat std çubukları
+- **Durum:** ✅ tamamlandı. Testler: `tests/test_evaluate.py`, `tests/test_explain.py`. Sonuçlar ve analiz soruları `reports/rapor_notlari.md`'de.
+- **Bekleyen karar (Karar 5, kalibrasyon):** XGBoost skorları kalibre değil (ortalama skor 0,293, gerçek oran 0,219; orta bölgede ≈ 2 kat yüksek). Seçenekler: (a) `CalibratedClassifierCV` ile kalibre et + eşiği OOF'ta yeniden seç, (b) uygulamada "olasılık" yerine "risk skoru" de. Aşama 7'deki gauge bu karara bağlı.
 
 ### Aşama 7 — Streamlit Web Uygulaması (`app/`) — 20 puan
 Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource`, veriyi `@st.cache_data` ile yükler. Yollar `pathlib` ile repo köküne göre kurulur (Streamlit Cloud'da da çalışsın). Arayüz Türkçe olacak.
@@ -337,7 +349,10 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
     - Simüle veri izleri: A/B notunda hiç geçmiş temerrüt kaydı yok; `loan_percent_income` sütunu 429 satırda yalnızca temerrütlerde görülen sistematik sapma içeriyor (ham sütun kullanılmadı, Karar 1)
     - Eksiklik bayrağı: EDA'da çalışma süresi eksikliği temerrütle ilişkiliydi, ama CV'de ROC-AUC'ye katkısı gürültü düzeyinde kaldı ve bayrak kaldırıldı (Karar 3). Bu bilgi modelde yok; uygulamada alan zorunlu olduğu için kullanımda zaten oluşmaz
     - Dengesizlik: SMOTE denendi, kullanılmadı (Karar 4); one-hot sütunlarda gerçek dışı kesirli örnekler üretir. SMOTENC gibi kategori duyarlı yöntemler denenmedi
-    - HPO iyimserliği: aynı 5 CV katı hem hiperparametre seçmek hem skoru raporlamak için kullanıldı. Seçilen aday katlardaki şansa da uyum sağlamış olabilir; bu yüzden tuned CV skorları (ve OOF ile seçilen eşikler) hafif iyimserdir. Tarafsız tahmin Aşama 6'daki tek seferlik test seti sonucudur (iç içe CV daha temiz ama 5 kat daha pahalı)
+    - HPO iyimserliği: aynı 5 CV katı hem hiperparametre seçmek hem skoru raporlamak için kullanıldı. Seçilen aday katlardaki şansa da uyum sağlamış olabilir; bu yüzden tuned CV skorları (ve OOF ile seçilen eşikler) hafif iyimserdir. Tarafsız tahmin Aşama 6'daki tek seferlik test seti sonucudur (iç içe CV daha temiz ama 5 kat daha pahalı). Aşama 6'da bu iyimserlik görünmedi (test, CV'den 0,001–0,007 yüksek; CV ortalaması her modelde test GA'sı içinde): final modeller %25 daha fazla veriyle eğitildi ve test skoru da ±0,007 oynuyor
+    - Kalibrasyon: sınıf ağırlıkları (`scale_pos_weight`, `balanced`) skorları yukarı kaydırır; XGBoost skoru orta bölgede gerçek temerrüt oranının ≈ 2 katı (Karar 5)
+    - Kaçırılan temerrütler (test FN'lerin ≈ %52'si 5 profilde): düşük kredi/gelir oranlı, A–C notlu, iyi müşterilere benzeyen başvurular. Veri setinde bunları ayıracak bilgi yok (zaman içi olaylar, gelir değişimi)
+    - Zaman boyutu yok: veri tek kesit; modelin gelecekteki başvurularda (ekonomik koşul değişince) aynı başarıyı göstereceği test edilemedi
 11. Sonuç
 12. Kaynakça (veri seti, scikit-learn, XGBoost, SHAP vb.)
 
@@ -401,6 +416,10 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 21. **F1 ve F2 eşiği neden farklı?** F_β'da recall β² kat ağırlık alır. F2'de recall 4 kat önemli, bu yüzden daha düşük eşik seçer: daha çok başvuru "riskli" işaretlenir, recall artar, precision düşer (XGBoost: F1 eşiği 0,69 → R 0,740; F2 eşiği 0,34 → R 0,862). Hangisinin seçileceği iş kararı: kaçırılan temerrüt mü, reddedilen iyi müşteri mi daha pahalı?
 22. **Tuned CV skoru neden iyimser?** 50 adaydan en iyisini aynı 5 katın ortalamasıyla seçtik; seçilen aday biraz da o katlardaki şansa uymuş olabilir (seçim yanlılığı). Tarafsız tahmin hiç dokunulmamış test seti (Aşama 6) ya da iç içe CV ile alınır.
 23. **Neden bazı eşikler 0,5'in üstünde?** Sınıf ağırlığı (`balanced`, `scale_pos_weight`) azınlık hatalarını pahalı saydığı için olasılıkları yukarı kaydırır. F1'i en iyi dengeleyen kesim noktası da yukarı kayar; eşik bu kaymayı geri alır.
+24. **Bootstrap güven aralığı nedir, neden "eşleşik"?** Test setinden yerine koyarak 1000 yeni test seti üretip her birinde ROC-AUC ölçtük; skorların %2,5–%97,5 yüzdelikleri %95 aralıktır ("test seti biraz farklı olsaydı skor ne kadar oynardı"). Tüm modeller aynı örneklerde ölçüldüğü için iki modelin farkının aralığı da hesaplanır. XGBoost − RF = +0,012 [+0,008, +0,015]: aralık sıfırı içermiyor, fark örnekleme şansı değil. İki ayrı aralığın biraz örtüşmesi tek başına "fark yok" demek değildir.
+25. **Kalibrasyon ve Brier skoru nedir? Model iyi sıralayıp kötü kalibre olabilir mi?** Kalibrasyon: "0,30 denenlerin gerçekten %30'u mu temerrüde düşüyor?". Brier = ortalama (skor − gerçek)². ROC-AUC yalnızca sıralamaya bakar; skorların hepsini monoton biçimde kaydırmak AUC'yi değiştirmez ama kalibrasyonu bozar. XGBoost'ta tam olarak bu oldu: AUC 0,954 ama `scale_pos_weight` yüzünden skor 0,42 denenlerde gerçek oran 0,18.
+26. **Gain, permutation ve SHAP neden farklı sıralama veriyor?** Gain eğitimde bölünme başına kazancı ölçer (az ama etkili bölünmeler öne çıkar: kredi notu, kiracı). Permutation testte özelliğin bilgisi yok edilince AUC'nin ne kadar düştüğünü ölçer; ilişkili özellikler önemi paylaşır (faiz notla telafi edildiği için düşük). SHAP her başvuruda katkıyı ve yönü verir. Üçü de kredi/gelir oranı, gelir ve notu en üste koyuyor.
+27. **Test skoru neden CV'den yüksek çıktı, iyimserlik nerede?** Final modeller train'in tamamıyla (CV modellerinden %25 fazla veri) eğitildi ve test skorunun kendisi de ±0,007 oynuyor. Seçim yanlılığı muhtemelen var ama bu büyüklükte bir test setiyle ayırt edilemeyecek kadar küçük.
 
 ## 8. Riskler ve önlemler
 
