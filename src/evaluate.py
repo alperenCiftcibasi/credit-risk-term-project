@@ -287,6 +287,36 @@ def _operating_point(y, p, threshold):
     return m["fp"] / (m["fp"] + m["tn"]), m["recall"], m["precision"]
 
 
+def export_test_curves(y, probs: dict, index) -> dict[str, pd.DataFrame]:
+    """Uygulamanın (Model Karşılaştırma) okuyacağı test eğrileri ve olasılıkları.
+
+    Uygulama eğitim ya da değerlendirme hesabı YAPMAZ; ROC/PR eğrilerini bu dosyalardan çizer.
+    Eşik gezgini, kaydedilmiş test olasılıklarından seçilen eşikte karışıklık matrisini sayar
+    (yalnızca karşılaştırma; model ya da eşik seçimi değil).
+    - test_probabilities.csv: satır (ham CSV indeksi), loan_status, her modelin olasılığı
+    - roc_curves.csv / pr_curves.csv: model, eğri noktaları ve o noktanın eşiği
+    """
+    frames = {"test_probabilities": pd.DataFrame({"loan_status": np.asarray(y), **probs}, index=index)}
+    frames["test_probabilities"].index.name = "row"
+    roc, pr = [], []
+    for name in TUNED_MODELS:
+        fpr, tpr, roc_thr = roc_curve(y, probs[name])
+        roc.append(pd.DataFrame({"model": name, "fpr": fpr, "tpr": tpr, "threshold": np.minimum(roc_thr, 1.0)}))
+        # drop_intermediate: eğrinin şeklini değiştirmeyen ara noktalar atılır (dosya küçülür, AUC aynı)
+        precision, recall, pr_thr = precision_recall_curve(y, probs[name], drop_intermediate=True)
+        # precision_recall_curve son noktayı (recall 0, precision 1) eşiksiz ekler → eşiği 1 kabul edilir
+        pr.append(pd.DataFrame({"model": name, "recall": recall, "precision": precision,
+                                "threshold": np.append(pr_thr, 1.0)}))
+    frames["roc_curves"] = pd.concat(roc, ignore_index=True)
+    frames["pr_curves"] = pd.concat(pr, ignore_index=True)
+    # Olasılıklar TAM hassasiyetle yazılır: yuvarlama, eşiğe çok yakın bir satırın kararını değiştirip
+    # eşik gezgininin karışıklık matrisini metrics.json'dan ayırabilirdi. Eğri noktaları yalnızca çizim için.
+    frames["test_probabilities"].to_csv(EVAL_DIR / "test_probabilities.csv")
+    for name in ("roc_curves", "pr_curves"):
+        frames[name].to_csv(EVAL_DIR / f"{name}.csv", index=False, float_format="%.6f")
+    return frames
+
+
 def plot_roc_curves(y, probs: dict, thresholds: dict, results: dict) -> plt.Figure:
     set_plot_style()
     fig, ax = plt.subplots(figsize=(7, 6.2))
@@ -837,6 +867,8 @@ def main(skip_ablation: bool = False) -> None:
                 print(f"  UYARI: {MODEL_LABELS[name]} dönüştürülmüş eşikte test kararları değişti")
         print(f"  {MODEL_LABELS[name]:<22} ROC-AUC {fmt_dec(results[name]['roc_auc'], 4)}  "
               f"tek satır {fmt_dec(results[name]['predict_ms']['median'], 1)} ms")
+
+    export_test_curves(y_test, {name: probs[name] for name in TUNED_MODELS}, X_test.index)
 
     # 2) Ablation (analiz; final model değişmez) -----------------------------------
     ablation, p_ablation = None, None

@@ -21,6 +21,8 @@ APP_DIR = Path(__file__).resolve().parents[1] / "app"
 ENTRY = APP_DIR / "Home.py"
 PAGE_FILES = sorted((APP_DIR / "app_pages").glob("*.py"))
 PREDICTION_PAGE = "app_pages/kredi_risk_tahmini.py"  # switch_page: giriş dosyasına göre göreli yol
+EXPLORE_PAGE = "app_pages/veri_kesfi.py"
+COMPARISON_PAGE = "app_pages/model_karsilastirma.py"
 TIMEOUT = 120  # ilk çalıştırma modelleri ve SHAP açıklayıcısını yükler
 
 sys.path.insert(0, str(APP_DIR))  # app/utils.py'yi doğrudan test etmek için
@@ -42,11 +44,15 @@ def open_app() -> AppTest:
     return at
 
 
-def open_prediction_page() -> AppTest:
+def open_page(page: str) -> AppTest:
     at = open_app()
-    at.switch_page(PREDICTION_PAGE).run()
+    at.switch_page(page).run()
     assert not at.exception, at.exception
     return at
+
+
+def open_prediction_page() -> AppTest:
+    return open_page(PREDICTION_PAGE)
 
 
 def texts(elements) -> list[str]:
@@ -72,7 +78,8 @@ def test_entry_opens_home_page():
 
 def test_every_page_is_reachable_from_entry():
     """app_pages/ altındaki her dosya giriş dosyasının menüsünde kayıtlı ve hatasız açılıyor."""
-    assert [p.name for p in PAGE_FILES] == ["ana_sayfa.py", "kredi_risk_tahmini.py"]
+    assert [p.name for p in PAGE_FILES] == ["ana_sayfa.py", "kredi_risk_tahmini.py", "model_karsilastirma.py",
+                                            "veri_kesfi.py"]
     at = open_app()
     for page in PAGE_FILES:
         at.switch_page(relative_page(page)).run()  # kayıtlı değilse ValueError
@@ -218,13 +225,51 @@ def test_validation_rules():
     assert utils.validate_application({**ok, "person_income": None}) == ["Tüm alanlar doldurulmalı."]
 
 
-def test_risk_bands_and_decision():
-    assert utils.risk_level(0.149)[0] == "Düşük risk"
-    assert utils.risk_level(0.15)[0] == "Orta risk"
-    assert utils.risk_level(0.499)[0] == "Orta risk"
-    assert utils.risk_level(0.50)[0] == "Yüksek risk"
+def test_risk_bands_come_from_thresholds(saved):
+    """Bant sınırları = ana modelin F2 ve F1 eşikleri (threshold.json), sabit sayı değil."""
+    _, thresholds, _ = saved
+    entry = thresholds["xgb"]
+    low_max, high_min = utils.risk_bands(entry)
+    assert low_max == entry["at_f2_threshold"]["threshold"] and high_min == entry["threshold"]
+    assert utils.risk_level(low_max - 1e-9, (low_max, high_min))[0] == "Düşük risk"
+    assert utils.risk_level(low_max, (low_max, high_min))[0] == "Orta risk"
+    assert utils.risk_level(high_min - 1e-9, (low_max, high_min))[0] == "Orta risk"
+    assert utils.risk_level(high_min, (low_max, high_min))[0] == "Yüksek risk"
     assert utils.decision_label(0.3, 0.3) == "Riskli"  # eğitimdeki kural: p ≥ eşik
     assert utils.decision_label(0.299, 0.3) == "Onay önerilir"
+
+
+def test_risk_badge_never_contradicts_decision(saved):
+    """Her olasılıkta ve iki eşik türünde: Düşük → asla "Riskli", Yüksek → asla "Onay önerilir".
+
+    0,500–0,506 gibi eski sınır şeritleri ve eşiklerin tam üstü/altı ızgaraya ayrıca eklendi.
+    """
+    _, thresholds, _ = saved
+    entry = thresholds["xgb"]
+    bands = utils.risk_bands(entry)
+    edges = [t + d for t in bands for d in (-1e-12, 0.0, 1e-12)]
+    grid = [i / 10_000 for i in range(10_001)] + edges + [0.15, 0.155, 0.5, 0.503]
+    for p in grid:
+        level = utils.risk_level(p, bands)[0]
+        decisions = {utils.decision_label(p, utils.model_threshold(entry, kind)) for kind in utils.THRESHOLD_CHOICES}
+        if level == "Düşük risk":
+            assert decisions == {"Onay önerilir"}, p
+        elif level == "Yüksek risk":
+            assert decisions == {"Riskli"}, p
+        else:  # Orta: temkinli eşik onaylar, riski kaçırmama eşiği reddeder
+            assert decisions == {"Onay önerilir", "Riskli"}, p
+
+
+def test_interest_caption_names_grade_and_median():
+    """Faiz açıklaması alandaki değerden bağımsız: seçili notun adı ve medyanı."""
+    medians = base_pipeline(joblib.load(MODELS_DIR / "xgb.joblib")).named_steps["int_rate_imputer"].group_medians_
+    at = open_prediction_page()
+    at.button(key="profile_hard").click().run()  # faiz 11,11 ≠ B medyanı
+    expected = f"B notunun eğitim verisindeki medyan faizi: %{utils.fmt_dec(medians['B'], 2)}. " \
+               "Alandaki değeri değiştirebilirsiniz."
+    assert expected in texts(at.caption)
+    at.selectbox(key="loan_grade").set_value("E").run()
+    assert any(c.startswith("E notunun eğitim verisindeki medyan faizi") for c in texts(at.caption))
 
 
 @pytest.mark.parametrize("n, text", [
@@ -240,3 +285,117 @@ def test_expected_defaults_sentence():
     assert utils.expected_defaults_sentence(0.113) == "100 benzer başvurudan yaklaşık 11'i temerrüde düşer."
     assert utils.expected_defaults_sentence(0.125) == "100 benzer başvurudan yaklaşık 13'ü temerrüde düşer."
     assert utils.expected_defaults_sentence(0.004) == "100 benzer başvurudan 1'den azı temerrüde düşer."
+
+
+# ---------------------------------------------------------------------------
+# Veri Keşfi
+# ---------------------------------------------------------------------------
+def metric_cards(at: AppTest) -> dict[str, str]:
+    return {metric.label: metric.value for metric in at.metric}
+
+
+def test_explore_summary_comes_from_cleaning_log():
+    log = json.loads((Path(__file__).resolve().parents[1] / "reports" / "cleaning_log.json").read_text(encoding="utf-8"))
+    cards = metric_cards(open_page(EXPLORE_PAGE))
+    assert cards["Ham veri"] == utils.fmt_int(log["rows_before"])
+    assert cards["Temizlenmiş"] == utils.fmt_int(log["rows_after"])
+    assert cards["Temerrüt oranı"] == utils.fmt_pct(log["default_rate_after"])
+    assert cards["Filtrelenen başvuru"] == utils.fmt_int(log["rows_after"])  # filtre yokken hepsi
+
+
+def test_explore_filters_change_row_count_and_charts():
+    """Her filtre satır sayısını beklenen değere indirir; grafikler hatasız yeniden çizilir."""
+    data = utils.load_clean_data()
+    at = open_page(EXPLORE_PAGE)
+    at.slider(key="filter_age").set_value((25, 30)).run()
+    at.multiselect(key="filter_intent").set_value(["EDUCATION", "MEDICAL"]).run()
+    at.multiselect(key="filter_home").set_value(["RENT"]).run()
+    assert not at.exception, at.exception
+    expected = data[data["person_age"].between(25, 30) & data["loan_intent"].isin(["EDUCATION", "MEDICAL"])
+                    & (data["person_home_ownership"] == "RENT")]
+    assert 0 < len(expected) < len(data)
+    assert metric_cards(at)["Filtrelenen başvuru"] == utils.fmt_int(len(expected))
+    assert len(at.get("plotly_chart")) == 3  # dağılım, ısı haritası, oran aralıkları
+
+
+def test_explore_empty_filter_shows_warning():
+    at = open_page(EXPLORE_PAGE)
+    at.multiselect(key="filter_home").set_value([]).run()
+    assert not at.exception, at.exception
+    assert metric_cards(at)["Filtrelenen başvuru"] == "0"
+    assert len(at.warning) == 1 and not at.get("plotly_chart")
+
+
+@pytest.mark.parametrize("variable", ["person_income", "loan_percent_income", "loan_grade", "loan_intent"])
+def test_explore_variable_selector(variable):
+    at = open_page(EXPLORE_PAGE)
+    at.selectbox(key="variable").set_value(variable).run()
+    assert not at.exception, at.exception
+
+
+# ---------------------------------------------------------------------------
+# Model Karşılaştırma
+# ---------------------------------------------------------------------------
+def matrix_counts(at: AppTest) -> dict[str, int]:
+    """Eşik gezgininin karışıklık matrisi tablosu → {tp, fp, fn, tn}."""
+    table = next(df.value for df in at.dataframe if "Gerçek: Temerrüt" in df.value.index)
+    as_int = table.map(lambda v: int(str(v).replace(".", "")))
+    return {"tn": as_int.iloc[0, 0], "fp": as_int.iloc[0, 1], "fn": as_int.iloc[1, 0], "tp": as_int.iloc[1, 1]}
+
+
+def test_comparison_page_opens_with_cv_note():
+    at = open_page(COMPARISON_PAGE)
+    assert "Model seçimi CV'ye göre yapıldı; bu sayfadaki test sonuçları yalnızca raporlama içindir." in texts(at.info)
+    assert len(at.get("plotly_chart")) == 3  # ROC, PR, eşik–metrik grafiği
+
+
+@pytest.mark.parametrize("model", list(TUNED_MODELS))
+def test_threshold_explorer_matches_metrics_at_f1_threshold(saved, model):
+    """Model seçilince kaydırıcı F1 eşiğine gelir; karışıklık matrisi metrics.json'daki ile birebir aynı."""
+    _, thresholds, metrics = saved
+    at = open_page(COMPARISON_PAGE)
+    at.selectbox(key="explorer_model").set_value(model).run()
+    assert at.session_state["explorer_threshold"] == thresholds[model]["threshold"]
+    expected = metrics["models"][model]["at_threshold"]
+    assert matrix_counts(at) == {k: expected[k] for k in ("tp", "fp", "fn", "tn")}
+    cards = metric_cards(at)
+    assert cards["Precision"] == utils.fmt_dec(expected["precision"], 3)
+    assert cards["Recall"] == utils.fmt_dec(expected["recall"], 3)
+    assert cards["F1"] == utils.fmt_dec(expected["f1"], 3)
+
+
+def test_threshold_explorer_slider_and_jump_buttons(saved):
+    _, thresholds, metrics = saved
+    at = open_page(COMPARISON_PAGE)
+    at.button(key="jump_f2").click().run()
+    assert at.session_state["explorer_threshold"] == thresholds["xgb"]["at_f2_threshold"]["threshold"]
+    low = matrix_counts(at)
+    at.slider(key="explorer_threshold").set_value(0.9).run()
+    high = matrix_counts(at)
+    assert high["tp"] + high["fp"] < low["tp"] + low["fp"]  # eşik yükselince daha az "Riskli"
+    assert sum(high.values()) == metrics["test_rows"]
+    at.button(key="jump_f1").click().run()
+    assert matrix_counts(at)["tp"] == metrics["models"]["xgb"]["at_threshold"]["tp"]
+
+
+def test_metric_table_view_switch(saved):
+    _, _, metrics = saved
+    at = open_page(COMPARISON_PAGE)
+    table = at.dataframe[0].value
+    assert table.loc[table["Model"] == "XGBoost", "TP"].item() == metrics["models"]["xgb"]["at_threshold"]["tp"]
+    at.segmented_control(key="threshold_view").set_value("half").run()
+    assert not at.exception, at.exception
+    table = at.dataframe[0].value
+    assert table.loc[table["Model"] == "XGBoost", "TP"].item() == metrics["models"]["xgb"]["at_0_5"]["tp"]
+    assert (table["Eşik"] == 0.5).all()
+
+
+def test_confusion_helper_matches_metrics(saved):
+    """utils.confusion_at, src.evaluate'in eşik kuralıyla (p ≥ eşik) aynı sayıları verir."""
+    _, _, metrics = saved
+    probs = utils.load_test_curves()["probabilities"]
+    for name in TUNED_MODELS:
+        for key in ("at_threshold", "at_0_5"):
+            expected = metrics["models"][name][key]
+            got = utils.confusion_at(probs["loan_status"], probs[name], expected["threshold"])
+            assert {k: got[k] for k in ("tp", "fp", "fn", "tn")} == {k: expected[k] for k in ("tp", "fp", "fn", "tn")}

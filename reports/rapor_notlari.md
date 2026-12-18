@@ -1,4 +1,4 @@
-# KrediRisk — Rapor notları (Aşama 2–6, Karar 5 dahil)
+# KrediRisk — Rapor notları (Aşama 2–7, Karar 5 dahil)
 
 Rapora geçecek sayılar ve yorumlar tek yerde. Her sayının kaynağı parantez içinde; sayılar Türkçe yazımla (ondalık virgül, binlik nokta).
 Komutlar: `python -m src.data`, `python -m src.baseline`, `python -m src.train` (sonunda `src.calibration`), `python -m src.evaluate` (hepsi `random_state = 42`, tekrar çalıştırılınca aynı sonuç; yalnızca tahmin süreleri makine yüküne göre oynar).
@@ -317,3 +317,17 @@ Not anlamlı ek bilgi taşıyor, ama model yalnızca başvuranın kendi bilgisiy
 - **Kaçırılan temerrütler:** düşük oranlı, iyi notlu başvurular; veri setinde onları ayıracak bilgi yok.
 - **Arama uzayının sınırı:** KNN'nin en iyi k'sı ızgaranın sınırında (31); XGBoost'un en iyi iki adayı ≈ 1000 ağaç. Daha geniş uzay biraz daha iyi sonuç verebilirdi.
 - **Zaman boyutu yok:** veri tek kesit; ekonomik koşullar değişince başarının korunup korunmayacağı test edilemedi.
+
+---
+
+## 12. Uygulama: risk bantları (Aşama 7; `app/utils.py`, `reports/hpo/oof_probabilities.csv`)
+
+Bant sınırları ana modelin iki eşiği (kalibre XGBoost, `models/threshold.json`): Düşük < F2 eşiği 0,161 ≤ Orta < F1 eşiği 0,506 ≤ Yüksek. Böylece "Düşük" bantta iki eşik de onaylar, "Yüksek" bantta ikisi de reddeder; rozet ile karar hiçbir olasılıkta çelişmez. Train OOF kontrolü (25.927 başvuru, test kullanılmadı):
+
+| Bant | Kalibre olasılık | Başvuru payı | Gerçek temerrüt oranı |
+|---|---|---|---|
+| Düşük | < 0,161 | %71,9 (18.640) | %4,2 (781) |
+| Orta | 0,161–0,506 | %11,2 (2.891) | %23,9 (691) |
+| Yüksek | ≥ 0,506 | %17,0 (4.396) | %95,5 (4.198) |
+
+Orta bandın oranı genel ortalamaya (%21,9) yakın: model bu başvuruları ayıramıyor, karar iş politikasına (eşik seçimine) kalıyor. İlk sürümdeki yuvarlak 0,15 / 0,50 sınırları (%70,7 / %12,3 / %17,0; %4,0 / %22,9 / %95,3) 0,500–0,506 arasında "Yüksek" rozetiyle "Onay" kararını birlikte gösterebiliyordu.

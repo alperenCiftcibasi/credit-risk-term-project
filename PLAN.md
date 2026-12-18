@@ -117,8 +117,8 @@ credit-risk-term-project/
 │   │                       #   st.set_page_config + st.navigation (Türkçe sayfa başlıkları) + pg.run()
 │   ├── app_pages/          # sayfalar (bilerek "pages/" değil: o ad Streamlit'in eski otomatik keşfine ayrılmış)
 │   │   ├── ana_sayfa.py            # "Ana Sayfa"
-│   │   ├── veri_kesfi.py           # "Veri Keşfi" (Aşama 7, ikinci kısım)
-│   │   ├── model_karsilastirma.py  # "Model Karşılaştırma" (Aşama 7, ikinci kısım)
+│   │   ├── veri_kesfi.py           # "Veri Keşfi"
+│   │   ├── model_karsilastirma.py  # "Model Karşılaştırma"
 │   │   └── kredi_risk_tahmini.py   # "Kredi Risk Tahmini"
 │   └── utils.py            # model/veri yükleme (cache), doğrulama, risk bantları, hazır profiller, grafikler
 └── tests/
@@ -341,8 +341,15 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
    - Ana model kalibre XGBoost (`metrics.json` `best_model`). Dört model tabloda, her biri kendi eşiğiyle; eşik türü (temkinli = F1 / riski kaçırmama = F2) radio ile seçilir. KNN satırında `calibrated: false` notu.
    - Kredi notu formun **üstünde** (form dışında, `on_change` callback'li): `st.form` içinde alan değişince betik yeniden çalışmaz ve `on_change` yasaktır. Callback faiz alanının key'ine o notun train medyanını yazar; medyanlar kayıtlı pipeline'daki `GradeMedianImputer`'dan okunur (eğitimdeki dolduruşla aynı sayı). Hazır profiller notu ve faizi birlikte yazar.
    - Doğrulama (engeller): yaş 18–100, çalışma süresi 0–60 ve ≤ yaş − 14, gelir > 0, tutar > 0. Aralık uyarısı (engellemez, sarı): sayısal girdi ya da hesaplanan kredi/gelir oranı train'in %1–%99 aralığı dışında.
-   - Risk bantları (sabit, `app/utils.py`'de gerekçeli): Düşük < 0,15 ≤ Orta < 0,50 ≤ Yüksek. Train OOF'ta (kalibre XGBoost) bant payları %70,7 / %12,3 / %17,0, gerçek temerrüt oranları %4,0 / %22,9 / %95,3.
+   - Risk bantları **eşiklerin kendisi** (`threshold.json`, ikinci kısımda düzeltildi): Düşük < F2 eşiği (kalibre 0,161) ≤ Orta < F1 eşiği (0,506) ≤ Yüksek. İlk sürümdeki yuvarlak 0,15 / 0,50 sınırı 0,500–0,506 aralığında "Yüksek" rozetiyle "Onay" kararını aynı anda gösterebiliyordu; artık rozet ile karar hiçbir olasılıkta çelişmez (test ızgarayla doğrular). Train OOF'ta (kalibre XGBoost) bant payları %71,9 / %11,2 / %17,0, gerçek temerrüt oranları %4,2 / %23,9 / %95,5.
    - Grafik renkleri açık ve koyu tema için ayrı (tarayıcı teması `st.context.theme`); referans paletten, doğrulayıcıdan geçti.
+
+   **Aşama 7, ikinci kısım (18 Aralık 2026): Veri Keşfi + Model Karşılaştırma + deploy hazırlığı.** Uygulanan kararlar:
+   - Faiz açıklaması seçili notla dinamik: "B notunun eğitim verisindeki medyan faizi: %10,99. Alandaki değeri değiştirebilirsiniz."
+   - Veri Keşfi: temizlenmiş verinin tamamı (yalnızca betimleme); kenar çubuğunda yaş / amaç / konut filtreleri tüm grafiklere uygulanır. Kredi/gelir oranı tutar ÷ gelir (Karar 1). Kategori oranlarında %95 Wilson aralığı ve başvuru sayısı; ısı haritasında 30'dan az başvurulu hücrelere sayı yazılmaz.
+   - Model Karşılaştırma: uygulama hesap yapmaz. `src.evaluate` artık `reports/evaluation/roc_curves.csv`, `pr_curves.csv` ve `test_probabilities.csv` yazar (olasılıklar tam hassasiyetle: yuvarlama eşikteki kararı değiştirebilirdi). Eşik gezgini kaydedilmiş olasılıklarda "p ≥ eşik" sayar; F1 eşiğinde karışıklık matrisi `metrics.json` ile birebir aynı (test). Sayfanın başında: "Model seçimi CV'ye göre yapıldı; bu sayfadaki test sonuçları yalnızca raporlama içindir."
+   - Streamlit kaydırıcısı işaret (tick) desteklemiyor: F1/F2 eşikleri kaydırıcının yanında iki düğme (eşiği tam değerine koyar) ve eşik–metrik grafiğinde kesikli çizgi olarak işaretli.
+   - Deploy kontrolü: yalnızca `requirements.txt` kurulu temiz venv'de `/_stcore/health` 200, dört sayfa hatasız; eksik paket yok. İzlenen dosyalar toplamı ≈ 31 MB (en büyük `models/rf.joblib` ≈ 20 MB).
 5. **(Opsiyonel) Toplu tahmin:** CSV yükle → olasılıklar eklenmiş CSV indir
 
 - **Deploy (önerilir):** Streamlit Community Cloud (repo public, giriş dosyası `app/Home.py`). Canlı link README'nin en üstünde olsun. Yedek olarak README'ye ekran görüntüleri ve kısa bir GIF ekle.

@@ -20,10 +20,11 @@ PAGES_DIR = Path(__file__).resolve().parent / "app_pages"
 
 st.set_page_config(page_title="KrediRisk", page_icon=":material/credit_score:", layout="wide")
 
-# "Veri Keşfi" ve "Model Karşılaştırma" sayfaları yazılınca bu listeye, Ana Sayfa ile Kredi Risk
-# Tahmini arasına eklenecek.
+# Menü sırası bir okuma sırası: tanı (veri) → değerlendirme (modeller) → kullanım (tahmin).
 pg = st.navigation([
     st.Page(PAGES_DIR / "ana_sayfa.py", title="Ana Sayfa", icon=":material/home:", default=True),
+    st.Page(PAGES_DIR / "veri_kesfi.py", title="Veri Keşfi", icon=":material/query_stats:"),
+    st.Page(PAGES_DIR / "model_karsilastirma.py", title="Model Karşılaştırma", icon=":material/leaderboard:"),
     st.Page(PAGES_DIR / "kredi_risk_tahmini.py", title="Kredi Risk Tahmini", icon=":material/calculate:"),
 ])
 pg.run()

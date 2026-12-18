@@ -29,6 +29,8 @@ from utils import (
     DEFAULT_APPLICATION,
     ERRORS_KEY,
     GRADE_ORDER,
+    HOME_OPTIONS,
+    INTENT_OPTIONS,
     LABELS_TR,
     MODEL_LABELS,
     PROFILE_KEY,
@@ -57,6 +59,7 @@ from utils import (
     main_model_name,
     model_threshold,
     out_of_range,
+    risk_bands,
     risk_level,
     train_ranges,
     validate_application,
@@ -70,10 +73,6 @@ medians = grade_rate_medians()
 ranges = train_ranges()
 
 THRESHOLD_SHORT = {"f1": "temkinli, F1", "f2": "riski kaçırmama, F2"}  # tablo notu için kısa ad
-
-# Kategorik alanların seçenekleri: modelin eğitimde gördüğü kodlar (görünen metin Türkçe etiket).
-HOME_OPTIONS = ["RENT", "MORTGAGE", "OWN", "OTHER"]
-INTENT_OPTIONS = ["EDUCATION", "MEDICAL", "VENTURE", "PERSONAL", "DEBTCONSOLIDATION", "HOMEIMPROVEMENT"]
 
 
 # ---------------------------------------------------------------------------
@@ -153,6 +152,7 @@ def show_results(application: dict) -> None:
     p = probs[best]
     kind = st.session_state[THRESHOLD_KEY]
     threshold = model_threshold(thresholds[best], kind)
+    bands = risk_bands(thresholds[best])
 
     st.subheader("Sonuç")
     profile = st.session_state.get(PROFILE_KEY)
@@ -174,14 +174,14 @@ def show_results(application: dict) -> None:
 
     left, right = st.columns(2, gap="large")
     with left:
-        st.plotly_chart(gauge_figure(p, threshold), key="gauge", config={"displayModeBar": False})
+        st.plotly_chart(gauge_figure(p, threshold, bands), key="gauge", config={"displayModeBar": False})
         st.markdown(f"**{expected_defaults_sentence(p)}**")
         st.caption(
             f"Temerrüt olasılığı: {MODEL_LABELS[best]} (Platt ile kalibre). Renkli bantlar risk seviyeleri, "
-            "ince çizgi seçilen eşik."
+            "sınırları iki eşiğin kendisi (Düşük: iki eşik de onaylar, Yüksek: ikisi de reddeder); ince çizgi seçilen eşik."
         )
     with right:
-        label, color, icon = risk_level(p)
+        label, color, icon = risk_level(p, bands)
         st.markdown("**Risk seviyesi**")
         st.badge(label, icon=icon, color=color)
         st.radio("Eşik", options=list(THRESHOLD_CHOICES), format_func=THRESHOLD_CHOICES.get,
@@ -283,7 +283,9 @@ with st.form("application_form"):
                              + range_help("loan_amnt"))
         st.number_input(LABELS_TR["loan_int_rate"], min_value=0.0, step=0.01, format="%.2f",
                         key="loan_int_rate", help=range_help("loan_int_rate"))
-        st.caption("Seçilen notun eğitim verisindeki medyan faizi; değiştirebilirsiniz.")
+        grade = st.session_state["loan_grade"]  # not formun dışında: değeri her çalıştırmada günceldir
+        st.caption(f"{grade} notunun eğitim verisindeki medyan faizi: %{fmt_dec(medians[grade], 2)}. "
+                   "Alandaki değeri değiştirebilirsiniz.")
         st.caption(
             f"{LABELS_TR['loan_percent_income']} formda sorulmaz: model kredi tutarı ÷ yıllık gelir olarak "
             "kendisi hesaplar; değer sonuçta gösterilir."

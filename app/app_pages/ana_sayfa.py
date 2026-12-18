@@ -57,19 +57,31 @@ st.caption(
 )
 
 st.subheader("Nasıl kullanılır?")
-st.page_link(PAGES_DIR / "kredi_risk_tahmini.py", label="Kredi Risk Tahmini", icon=":material/calculate:")
-st.markdown(
-    "- Başvuru bilgilerini girin ya da üstteki **hazır profillerden** birini seçin; "
-    "\"Tahmin et\" ile sonuç gelir.\n"
-    f"- **Sonuç:** {MODEL_LABELS[best]} modelinin temerrüt olasılığı, risk seviyesi (Düşük / Orta / Yüksek) "
-    "ve seçtiğiniz eşiğe göre karar. **Temkinli** eşik iyi müşteriyi nadiren reddeder; "
-    "**riski kaçırmama** eşiği daha çok temerrüt yakalar.\n"
-    "- **Dört model yan yana:** aynı başvuruya Lojistik Regresyon, KNN, Random Forest ve XGBoost ne diyor.\n"
-    "- **Bu karar neden?** Başvurudaki her özelliğin riski ne kadar artırdığı ya da azalttığı (SHAP).\n"
-    "- Bir değer eğitim verisinin olağan aralığı dışındaysa sarı bir uyarı çıkar; tahmin yine yapılır "
-    "ama daha az güvenilirdir.\n"
-    "- **Veri Keşfi** (değişkenlerin dağılımı ve temerrüt oranları) ve **Model Karşılaştırma** "
-    "(metrikler, ROC/PR eğrileri) sayfaları bir sonraki adımda eklenecek."
-)
+st.markdown("Sayfalar bir okuma sırası izler: önce veri, sonra modeller, en sonda tek bir başvurunun tahmini.")
+pages = st.columns(3)
+with pages[0]:
+    st.page_link(PAGES_DIR / "veri_kesfi.py", label="Veri Keşfi", icon=":material/query_stats:")
+    st.markdown(
+        "- Ham ve temizlenmiş veri özeti, EDA'nın ana bulguları.\n"
+        "- Seçtiğiniz değişkenin temerrüde göre dağılımı; kategori başına temerrüt oranı.\n"
+        "- Kredi notu × konut durumu ısı haritası, kredi/gelir oranında 0,30 eşiği.\n"
+        "- Kenar çubuğunda yaş, kredi amacı ve konut filtreleri."
+    )
+with pages[1]:
+    st.page_link(PAGES_DIR / "model_karsilastirma.py", label="Model Karşılaştırma", icon=":material/leaderboard:")
+    st.markdown(
+        "- Dört modelin test metrikleri (seçilen eşik ya da 0,5), ROC ve PR eğrileri.\n"
+        "- **Eşik gezgini:** eşiği kaydırın; precision, recall, F1 ve karışıklık matrisi anında değişir.\n"
+        "- Hiperparametre ayarı, bootstrap güven aralıkları, kalibrasyon ve SHAP özeti."
+    )
+with pages[2]:
+    st.page_link(PAGES_DIR / "kredi_risk_tahmini.py", label="Kredi Risk Tahmini", icon=":material/calculate:")
+    st.markdown(
+        "- Başvuru bilgilerini girin ya da **hazır profillerden** birini seçin.\n"
+        f"- {MODEL_LABELS[best]} modelinin temerrüt olasılığı, risk seviyesi ve seçtiğiniz eşiğe göre karar: "
+        "**temkinli** eşik iyi müşteriyi nadiren reddeder, **riski kaçırmama** eşiği daha çok temerrüt yakalar.\n"
+        "- Dört modelin aynı başvuruya kararı ve **Bu karar neden?** (SHAP).\n"
+        "- Olağan aralık dışındaki değerler için sarı uyarı: tahmin yapılır ama daha az güvenilirdir."
+    )
 
 footer()

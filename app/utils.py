@@ -44,17 +44,21 @@ from src.config import (  # noqa: E402
     MAX_AGE,
     MAX_EMP_LENGTH,
     MIN_WORKING_AGE,
+    CLEANING_LOG_PATH,
+    FIGURES_DIR,
     MODELS_DIR,
+    REPORTS_DIR,
     PERCENT_INCOME_COL,
     RAW_FEATURES,
 )
-from src.data import load_clean_split  # noqa: E402
+from src.data import clean_data, load_clean_split, load_raw_data  # noqa: E402
 from src.eda import CATEGORY_LABELS_TR, COLORS, LABELS_TR, fmt_int, fmt_pct  # noqa: E402
 from src.explain import make_explainer  # noqa: E402
 from src.models import MODEL_LABELS, TUNED_MODELS  # noqa: E402
 from src.preprocessing import compute_loan_percent_income  # noqa: E402
 
 KAGGLE_URL = f"https://www.kaggle.com/datasets/{KAGGLE_DATASET}"
+EVAL_DIR = REPORTS_DIR / "evaluation"
 DISCLAIMER = "Eğitim amaçlı bir projedir; gerçek kredi kararı için kullanılmamalıdır."
 
 # ---------------------------------------------------------------------------
@@ -82,19 +86,18 @@ RANGE_QUANTILES = (0.01, 0.99)
 # ---------------------------------------------------------------------------
 # Risk bantları (ana model: kalibre XGBoost olasılığı)
 # ---------------------------------------------------------------------------
-# Sabit, yuvarlak sınırlar. Kalibrasyon (Karar 5) sayesinde olasılık "100 benzer başvurudan kaçı
-# temerrüde düşer" diye okunabiliyor; bantlar bu okumaya ve iki eşiğe göre seçildi:
-# - Düşük  p < 0,15 : ortalama riskin (train temerrüt oranı 0,22) belirgin altı. Riski kaçırmama
-#                     (F2) eşiği bile (kalibre 0,161) bu başvuruları onaylar: iki eşik de "onay" der.
-# - Yüksek p ≥ 0,50 : her iki benzer başvurudan biri temerrüde düşer. Temkinli (F1) eşik (0,506)
-#                     ile neredeyse aynı nokta: iki eşik de "riskli" der.
-# - Orta            : arası; karar seçilen eşiğe, yani iş politikasına bağlı.
-# Yuvarlak sınır bedeli: 0,15–0,161 ve 0,50–0,506 arasındaki dar şeritlerde rozet ile karar
-# birbirini tam izlemez (ör. "Orta" ama iki eşik de onay). Şeritler çok dar, okunabilirlik için kabul.
-# Train OOF kontrolü (kalibre XGBoost; test kullanılmadı): Düşük bant başvuruların %70,7'si,
-# gerçek temerrüt oranı %4,0; Orta %12,3 / %22,9 (≈ ortalama oran); Yüksek %17,0 / %95,3.
-LOW_RISK_MAX = 0.15
-HIGH_RISK_MIN = 0.50
+# Sınırlar SABİT DEĞİL: ana modelin iki eşiğinin kendisi (models/threshold.json, train OOF'tan seçildi,
+# kalibre ölçekte; XGBoost'ta F2 = 0,161, F1 = 0,506):
+# - Düşük  p < F2 eşiği      : riski kaçırmama eşiği bile onaylar → iki eşik de "Onay önerilir".
+# - Orta   F2 ≤ p < F1 eşiği : karar seçilen eşiğe (iş politikasına) bağlı: temkinli eşik onaylar,
+#                              riski kaçırmama eşiği "Riskli" der.
+# - Yüksek p ≥ F1 eşiği      : temkinli eşik bile reddeder → iki eşik de "Riskli".
+# Böylece rozet ile karar ASLA çelişmez (tests/test_app.py bunu ızgara üzerinde doğrular). Önceki
+# yuvarlak sınırlar (0,15 / 0,50) 0,500–0,506 aralığında "Yüksek" rozetiyle "Onay" kararını aynı
+# anda gösterebiliyordu. Eşikler değişirse (yeniden eğitim) bantlar kendiliğinden güncellenir.
+# Train OOF kontrolü (kalibre XGBoost, 25.927 başvuru; test kullanılmadı):
+#   Düşük %71,9 başvuru, gerçek temerrüt oranı %4,2; Orta %11,2 / %23,9 (≈ ortalama oran %21,9);
+#   Yüksek %17,0 / %95,5. Bantlar gerçekten farklı risk düzeylerini ayırıyor.
 
 # Grafik renkleri, açık ve koyu tema için AYRI seçildi (koyu tema otomatik ters çevirme değil):
 # - Gösterge bantları: referans paletin durum (status) renklerinin zemine karıştırılmış tonları
@@ -103,12 +106,26 @@ HIGH_RISK_MIN = 0.50
 # - Katkı grafiği: paletin kırmızı ve mavi adımları (kırmızı riski artırır, mavi azaltır). İki tema
 #   için de dataviz doğrulayıcısından geçti (aydınlık bandı, renk körlüğü ayrımı ΔE ≥ 20, zemine
 #   karşı kontrast ≥ 3:1).
+# - Modeller ve sınıflar: referans paletin kategorik adımları SABİT sırayla (1 mavi, 2 turuncu, 3 su
+#   yeşili, 4 sarı); renk modele bağlıdır, sıralamaya değil (rapor grafikleriyle aynı eşleme).
+# - Isı haritası: tek tonlu sıralı mavi rampa (açıktan koyuya = düşükten yükseğe temerrüt oranı).
 THEME_COLORS = {
     "light": {"ink": COLORS["text"], "axis": COLORS["axis"], "up": "#ec4647", "down": "#257de0",
-              "tints": {"low": "#ceeed3", "mid": "#fef0d0", "high": "#f8d8d8"}},
+              "tints": {"low": "#ceeed3", "mid": "#fef0d0", "high": "#f8d8d8"},
+              "models": {"logreg": "#257de0", "knn": "#f47230", "rf": "#00b894", "xgb": "#f2a600"},
+              "target": {0: "#257de0", 1: "#f47230"},
+              "sequential": ["#cce3fd", "#84b9f3", "#338ced", "#1b64be", "#0e3d7e"]},
     "dark": {"ink": "#efefef", "axis": "#555555", "up": "#eb6263", "down": "#338ced",
-             "tints": {"low": "#0d471b", "mid": "#614a16", "high": "#562024"}},
+             "tints": {"low": "#0d471b", "mid": "#614a16", "high": "#562024"},
+             "models": {"logreg": "#338ced", "knn": "#e76624", "rf": "#00a888", "xgb": "#d28e05"},
+             "target": {0: "#338ced", 1: "#e76624"},
+             # koyu zeminde büyüklük AÇIKLIKLA artar: düşük oran zemine yakın, yüksek oran parlak
+             "sequential": ["#0e3d7e", "#1b64be", "#338ced", "#84b9f3", "#cce3fd"]},
 }
+
+# Kategorik alanların seçenekleri: modelin eğitimde gördüğü kodlar (görünen metin Türkçe etiket).
+HOME_OPTIONS = ["RENT", "MORTGAGE", "OWN", "OTHER"]
+INTENT_OPTIONS = ["EDUCATION", "MEDICAL", "VENTURE", "PERSONAL", "DEBTCONSOLIDATION", "HOMEIMPROVEMENT"]
 TOP_CONTRIBUTIONS = 8  # "Bu karar neden?" grafiğinde gösterilen en büyük katkı sayısı
 
 # ---------------------------------------------------------------------------
@@ -234,6 +251,40 @@ def grade_rate_medians() -> dict[str, float]:
     return {grade: float(imputer.group_medians_[grade]) for grade in GRADE_ORDER}
 
 
+@st.cache_data(show_spinner="Veri yükleniyor…")
+def load_clean_data() -> pd.DataFrame:
+    """Temizlenmiş verinin tamamı (train + test), Veri Keşfi sayfası için (yalnızca betimleme).
+
+    Kredi/gelir oranı ham sütundan DEĞİL, tutar ÷ gelir olarak yeniden hesaplanır (Karar 1): ham
+    sütunda 429 satırlık hedefe bağlı sapma var.
+    """
+    df, _ = clean_data(load_raw_data())
+    return df.assign(**{PERCENT_INCOME_COL: compute_loan_percent_income(df["loan_amnt"], df["person_income"])})
+
+
+@st.cache_data
+def load_cleaning_log() -> dict:
+    """Temizlik kaydı (``reports/cleaning_log.json``, ``python -m src.data`` yazar)."""
+    return json.loads(CLEANING_LOG_PATH.read_text(encoding="utf-8"))
+
+
+@st.cache_data
+def load_best_params() -> dict:
+    return _read_json("best_params.json")
+
+
+@st.cache_data(show_spinner="Test eğrileri yükleniyor…")
+def load_test_curves() -> dict[str, pd.DataFrame]:
+    """``src.evaluate``'in yazdığı test eğrileri ve olasılıkları. Uygulama bunları HESAPLAMAZ, okur."""
+    return {
+        "roc": pd.read_csv(EVAL_DIR / "roc_curves.csv"),
+        "pr": pd.read_csv(EVAL_DIR / "pr_curves.csv"),
+        "probabilities": pd.read_csv(EVAL_DIR / "test_probabilities.csv", index_col="row"),
+        "hpo": pd.read_csv(REPORTS_DIR / "hpo" / "hpo_comparison.csv"),
+        "cv_vs_test": pd.read_csv(EVAL_DIR / "cv_vs_test.csv"),
+    }
+
+
 @st.cache_data(show_spinner="Eğitim verisi aralıkları hesaplanıyor…")
 def train_ranges() -> dict[str, tuple[float, float]]:
     """Sayısal girdilerin TRAIN verisindeki %1 ve %99 değerleri (test kullanılmaz)."""
@@ -289,11 +340,38 @@ def out_of_range(application: dict, ranges: dict[str, tuple[float, float]]) -> l
     ]
 
 
-def risk_level(p: float) -> tuple[str, str, str]:
-    """(etiket, rozet rengi, ikon). Bant sınırları yukarıda gerekçelendirildi."""
-    if p < LOW_RISK_MAX:
+def confusion_at(y, p, threshold: float) -> dict[str, float]:
+    """Kaydedilmiş olasılıklardan seçilen eşikte karışıklık matrisi ve metrikler (p ≥ eşik → temerrüt).
+
+    src.evaluate.threshold_metrics ile aynı kural; tests/test_app.py metrics.json'daki değerlerle
+    aynı sonucu verdiğini doğrular.
+    """
+    y, pred = np.asarray(y).astype(int), np.asarray(p) >= threshold
+    tp = int(np.sum(pred & (y == 1)))
+    fp = int(np.sum(pred & (y == 0)))
+    fn = int(np.sum(~pred & (y == 1)))
+    tn = int(np.sum(~pred & (y == 0)))
+    precision = tp / (tp + fp) if tp + fp else 0.0
+    recall = tp / (tp + fn) if tp + fn else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+    return {"tp": tp, "fp": fp, "fn": fn, "tn": tn, "precision": precision, "recall": recall, "f1": f1,
+            "accuracy": (tp + tn) / len(y)}
+
+
+def risk_bands(entry: dict) -> tuple[float, float]:
+    """Ana modelin threshold.json kaydından bant sınırları: (F2 eşiği, F1 eşiği)."""
+    low_max, high_min = model_threshold(entry, "f2"), model_threshold(entry, "f1")
+    if not low_max <= high_min:
+        raise ValueError(f"F2 eşiği ({low_max}) F1 eşiğinden ({high_min}) büyük olamaz")
+    return low_max, high_min
+
+
+def risk_level(p: float, bands: tuple[float, float]) -> tuple[str, str, str]:
+    """(etiket, rozet rengi, ikon). ``bands`` = ``risk_bands(...)``; gerekçe yukarıda."""
+    low_max, high_min = bands
+    if p < low_max:
         return "Düşük risk", "green", ":material/check_circle:"
-    if p < HIGH_RISK_MIN:
+    if p < high_min:
         return "Orta risk", "orange", ":material/warning:"
     return "Yüksek risk", "red", ":material/error:"
 
@@ -359,23 +437,27 @@ def theme_colors() -> dict:
     return THEME_COLORS["dark" if getattr(theme, "type", None) == "dark" else "light"]
 
 
-def gauge_figure(p: float, threshold: float) -> go.Figure:
-    """Temerrüt olasılığı göstergesi: bantlar risk seviyeleri, ince çizgi seçilen eşik."""
+def gauge_figure(p: float, threshold: float, bands: tuple[float, float]) -> go.Figure:
+    """Temerrüt olasılığı göstergesi: bantlar risk seviyeleri, ince çizgi seçilen eşik.
+
+    Bant sınırları iki eşiğin kendisi olduğu için çizgi her zaman bir bant sınırının üstündedir.
+    """
     colors = theme_colors()
+    low, high = bands[0] * 100, bands[1] * 100
     fig = go.Figure(go.Indicator(
         mode="gauge+number",
         value=p * 100,
         number={"prefix": "%", "valueformat": ".1f", "font": {"size": 44}},
         gauge={
-            "axis": {"range": [0, 100], "tickvals": [0, LOW_RISK_MAX * 100, HIGH_RISK_MIN * 100, 100],
-                     "ticktext": ["%0", f"%{LOW_RISK_MAX * 100:.0f}", f"%{HIGH_RISK_MIN * 100:.0f}", "%100"]},
+            "axis": {"range": [0, 100], "tickvals": [0, low, high, 100],
+                     "ticktext": ["%0", "%" + fmt_dec(low, 1), "%" + fmt_dec(high, 1), "%100"]},
             "bar": {"color": colors["ink"], "thickness": 0.28},
             "bgcolor": "rgba(0,0,0,0)",
             "borderwidth": 0,
             "steps": [
-                {"range": [0, LOW_RISK_MAX * 100], "color": colors["tints"]["low"]},
-                {"range": [LOW_RISK_MAX * 100, HIGH_RISK_MIN * 100], "color": colors["tints"]["mid"]},
-                {"range": [HIGH_RISK_MIN * 100, 100], "color": colors["tints"]["high"]},
+                {"range": [0, low], "color": colors["tints"]["low"]},
+                {"range": [low, high], "color": colors["tints"]["mid"]},
+                {"range": [high, 100], "color": colors["tints"]["high"]},
             ],
             "threshold": {"line": {"color": colors["ink"], "width": 3}, "thickness": 0.9, "value": threshold * 100},
         },
