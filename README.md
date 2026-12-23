@@ -5,9 +5,9 @@ temerrüt (`loan_status`) olasılığını tahmin eden modeller ve bir Streamlit
 
 - **Veri seti:** [Kaggle: Credit Risk Dataset](https://www.kaggle.com/datasets/laotse/credit-risk-dataset) (CC0). Ayrıntılar: [`data/README.md`](data/README.md)
 - **Yol haritası:** [`PLAN.md`](PLAN.md)
-- **Canlı demo:** (eklenecek)
+- **Canlı demo:** [credit-risk-term-project.streamlit.app](https://credit-risk-term-project.streamlit.app/)
 
-> Bu README proje ilerledikçe tamamlanacak (sonuçlar, canlı demo linki, ekran görüntüleri).
+> Bu README proje ilerledikçe tamamlanacak (sonuçlar, ekran görüntüleri).
 
 ## Kurulum
 
