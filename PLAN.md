@@ -475,7 +475,7 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 - [x] README: ad-soyad, Kaggle linki, canlı demo linki, kurulum adımları
 - [x] `reports/rapor.pdf` repoda
 - [x] Temiz bir ortamda `pip install -r requirements.txt` → `streamlit run app/Home.py` çalışıyor
-- [ ] `python -m src.train` modelleri baştan üretebiliyor
+- [x] `python -m src.train` modelleri baştan üretebiliyor (23 Aralık: temiz klonda ≈ 11 dk, dört modelin tahminleri repodakilerle birebir aynı)
 - [x] Notebook'lar çıktılarıyla kaydedilmiş (hocanın çalıştırmadan görebilmesi için)
 - [x] `.venv`, büyük gereksiz dosyalar commit edilmemiş
 - [ ] E-posta gönderildi (ek dosya **yok**)
