@@ -357,7 +357,7 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 
 ### Aşama 8 — README ve Rapor
 **README.md:**
-- Proje adı, ad-soyad, öğrenci no, ders adı
+- Proje adı, ad-soyad, ders adı (öğrenci numarası public repoya yazılmaz, yalnızca teslim e-postasında yer alır)
 - 🔗 Canlı demo linki · 🔗 Kaggle veri seti linki
 - Kısa problem tanımı, sonuç tablosu (test metrikleri), 2–3 ekran görüntüsü
 - Kurulum: `pip install -r requirements-dev.txt` (sadece uygulamayı çalıştırmak için `requirements.txt` yeterli) → `python -m src.train` → `streamlit run app/Home.py`
@@ -385,7 +385,10 @@ Uygulama **eğitim yapmaz**; `models/` altındaki dosyaları `@st.cache_resource
 11. Sonuç
 12. Kaynakça (veri seti, scikit-learn, XGBoost, SHAP vb.)
 
-Rapor metnini Claude ile sohbette birlikte yazıp PDF'e dönüştürebilirsin. Notebook'lardaki yorumlar ham metin olarak kullanılır.
+**Uygulama (23 Aralık 2026):**
+- Rapor kaynağı `reports/rapor.html`; `python -m src.build_report` PDF'e çevirir. Rapor değişirse HTML düzenlenir, komut yeniden çalıştırılır.
+- Tablo 4, 5 ve 7–10'daki sayılar sonuç dosyalarıyla (`models/metrics.json`, `reports/*.csv`) otomatik karşılaştırıldı; diğerleri `reports/rapor_notlari.md`'den alındı.
+- Uygulama metninde düzeltme: kredi/gelir bulgusu artık aralıkları doğru söylüyor (0,2–0,3: %21,9; 0,3–0,4: %68,7).
 
 ---
 
@@ -468,13 +471,13 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 
 ## 9. Teslim kontrol listesi
 
-- [ ] Repo **public** ve linkten açılıyor (gizli pencerede dene)
-- [ ] README: ad-soyad, öğrenci no, Kaggle linki, canlı demo linki, kurulum adımları
-- [ ] `reports/rapor.pdf` repoda
-- [ ] Temiz bir ortamda `pip install -r requirements.txt` → `streamlit run app/Home.py` çalışıyor
+- [x] Repo **public** ve linkten açılıyor (gizli pencerede dene)
+- [x] README: ad-soyad, Kaggle linki, canlı demo linki, kurulum adımları
+- [x] `reports/rapor.pdf` repoda
+- [x] Temiz bir ortamda `pip install -r requirements.txt` → `streamlit run app/Home.py` çalışıyor
 - [ ] `python -m src.train` modelleri baştan üretebiliyor
-- [ ] Notebook'lar çıktılarıyla kaydedilmiş (hocanın çalıştırmadan görebilmesi için)
-- [ ] `.venv`, büyük gereksiz dosyalar commit edilmemiş
+- [x] Notebook'lar çıktılarıyla kaydedilmiş (hocanın çalıştırmadan görebilmesi için)
+- [x] `.venv`, büyük gereksiz dosyalar commit edilmemiş
 - [ ] E-posta gönderildi (ek dosya **yok**)
 
 ### E-posta şablonu
@@ -487,8 +490,8 @@ Teslimden önce her birini sesli, kendi cümlelerinle açıklayabiliyor olmalıs
 >
 > **Proje adı:** KrediRisk – Makine Öğrenmesi ile Kredi Temerrüt Riski Tahmini
 > **Grup üyesi:** Alperen Çiftcibaşı – [Öğrenci Numarası] (bireysel)
-> **GitHub reposu:** https://github.com/alperenCiftcibasi/[repo-adı]
-> **Canlı uygulama:** [Streamlit linki]
+> **GitHub reposu:** https://github.com/alperenCiftcibasi/credit-risk-term-project
+> **Canlı uygulama:** https://credit-risk-term-project.streamlit.app/
 >
 > Kaynak kodlar, Kaggle veri seti bağlantısı, proje raporu ve README.md dosyası repoda bulunmaktadır.
 >

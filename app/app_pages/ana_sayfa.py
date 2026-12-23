@@ -52,7 +52,7 @@ cards[4].metric("Recall (eşikte)", fmt_dec(at_threshold["recall"], 3), border=T
                      "yakalanan payı.")
 st.caption(
     f"Test seti: {fmt_int(metrics['test_rows'])} başvuru; model seçiminde ve eşik seçiminde hiç kullanılmadı, "
-    f"yalnızca bu sonuçları raporlamak için bir kez kullanıldı. Seçilen eşik {fmt_dec(result['threshold'], 3)} "
+    f"yalnızca bu sonuçları raporlamak için kullanıldı. Seçilen eşik {fmt_dec(result['threshold'], 3)} "
     "(temkinli, F1 eşiği) train verisinin çapraz doğrulama (OOF) tahminlerinden seçildi."
 )
 

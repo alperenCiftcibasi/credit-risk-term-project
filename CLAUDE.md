@@ -22,6 +22,7 @@
 - HPO tabloları/grafikleri (yeniden eğitmeden): `python -m src.hpo_report`
 - Kalibrasyon (Karar 5, yalnızca train, ≈ 1 dk; `src.train` sonunda da çalışır): `python -m src.calibration`
 - Değerlendirme (test seti tek seferlik, ≈ 2 dk; `models/metrics.json`, `reports/evaluation/`, grafikler): `python -m src.evaluate` (`--skip-ablation` ile daha kısa)
+- Rapor PDF'i (`reports/rapor.html` → `reports/rapor.pdf`, Edge/Chrome gerekir): `python -m src.build_report`
 - Uygulama: `streamlit run app/Home.py`
 - Test: `pytest -q`
 

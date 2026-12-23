@@ -23,7 +23,7 @@ Komutlar: `python -m src.data`, `python -m src.baseline`, `python -m src.train` 
 - Stratified 80/20 split: **train 25.927** (%21,87), **test 6.482** (%21,88).
 - EDA'nın modellemeye etkileyen bulguları:
   - Kredi notu en güçlü kategorik sinyal: temerrüt A'da %10,0 → G'de %98,4. Faiz notla sıkı bağlı (ρ = 0,93).
-  - Kredi/gelir oranında 0,30 eşiği: %21,9 → %68,7. Konut × not etkileşimi: D notlu kiracı %74, D notlu ev sahibi %6. Bu doğrusal olmayan yapı ağaç modellerini öne çıkarır.
+  - Kredi/gelir oranında 0,30 eşiği: temerrüt 0,2–0,3 aralığında %21,9, 0,3–0,4 aralığında %68,7 (ham veri). Konut × not etkileşimi: D notlu kiracı %74, D notlu ev sahibi %6. Bu doğrusal olmayan yapı ağaç modellerini öne çıkarır.
   - `loan_percent_income` anomalisi: 429 satırda kayıtlı oran hesaplananın ≈ 0,85 katı ve hepsi temerrüt. Hedefe bağlı iz olduğu için ham sütun kullanılmadı; oran pipeline'da `loan_amnt / person_income` olarak hesaplanıyor (Karar 1).
   - Çalışma süresi eksik olanlarda temerrüt %31,5, dolu olanlarda %21,5 (z = 7,12). Bayrak CV'de denendi, katkısı gürültü düzeyinde kaldı → kaldırıldı (Karar 3).
 
@@ -301,7 +301,7 @@ Uyuşmayan iki özellik var: faiz oranı ve geçmiş temerrüt kaydı. EDA'da he
 **5. Ablation: `loan_grade` ve `loan_int_rate` çıkarılınca performans ne kadar düşüyor?**
 Aynı XGBoost parametreleriyle, bankanın kendi risk değerlendirmesi olmadan:
 - CV ROC-AUC 0,948 → 0,903 (−0,045).
-- Test ROC-AUC 0,954 → 0,910 (−0,044, %95 GA 0,037–0,052).
+- Test ROC-AUC 0,954 → 0,909 (−0,044, %95 GA 0,037–0,052).
 - Test PR-AUC 0,913 → 0,825.
 
 Not anlamlı ek bilgi taşıyor, ama model yalnızca başvuranın kendi bilgisiyle de 0,90'ın üstünde kalıyor. Bu, notun kendisinin büyük ölçüde aynı başvuru bilgilerinden türetildiğini düşündürüyor.

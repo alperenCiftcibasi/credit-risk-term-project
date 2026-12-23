@@ -83,17 +83,17 @@ st.caption(
 cards = st.columns(4)
 cards[0].metric("Ham veri", fmt_int(log["rows_before"]), border=True, help="Kaggle CSV'sindeki satır sayısı.")
 cards[1].metric("Temizlenmiş", fmt_int(log["rows_after"]), delta=f"−{fmt_int(log['removed_total'])} satır",
-                delta_color="off", border=True,
+                delta_color="off", delta_arrow="off", border=True,
                 help="Tekrarlı satırlar, yaş > 100, çalışma süresi > 60 yıl ve çalışma süresi > yaş − 14 kuralları.")
 cards[2].metric("Temerrüt oranı", fmt_pct(log["default_rate_after"]), border=True,
                 help=f"Temizlenmiş verinin tamamında (ham veride {fmt_pct(log['default_rate_before'])}).")
 cards[3].metric("Filtrelenen", fmt_int(len(df)),
-                delta=f"temerrüt {fmt_pct(df[TARGET].mean())}" if len(df) else None, delta_color="off", border=True)
+                delta=f"temerrüt {fmt_pct(df[TARGET].mean())}" if len(df) else None, delta_color="off", delta_arrow="off", border=True)
 
 st.markdown(
     "**EDA'nın ana bulguları** (ham verinin tamamı; `reports/rapor_notlari.md` §1)\n"
     "- **Kredi notu** en güçlü kategorik sinyal: temerrüt A'da %10,0, G'de %98,4. Faiz notla sıkı bağlı (ρ = 0,93).\n"
-    "- **Kredi/gelir oranı** 0,30'u aşan başvurularda temerrüt %68,7 (genel ortalama %21,9): belirgin bir eşik.\n"
+    "- **Kredi/gelir oranı** 0,30'da belirgin bir eşik var: temerrüt 0,2–0,3 aralığında %21,9, 0,3–0,4 aralığında %68,7.\n"
     "- **Konut × not etkileşimi:** D notlu kiracılarda temerrüt %74, D notlu ev sahiplerinde %6. Bu doğrusal "
     "olmayan yapı ağaç modellerini öne çıkarıyor.\n"
     "- **Hedefe bağlı veri izi:** 429 satırda kayıtlı kredi/gelir oranı hesaplananın ≈ 0,85 katı ve hepsi "

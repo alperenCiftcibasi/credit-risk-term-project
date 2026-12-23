@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>KrediRisk: Makine Öğrenmesi ile Kredi Temerrüt Riski Tahmini</title>
+<!-- Rapor kaynağı. PDF üretimi: python -m src.build_report (Edge/Chrome headless). -->
+<style>
+@page { size: A4; margin: 20mm 19mm 20mm 19mm; @bottom-center { content: counter(page); font: 9pt "Segoe UI", sans-serif; color: #555; } }
+@page :first { @bottom-center { content: ""; } }
+body { font: 10.3pt/1.5 "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #191919; margin: 0; }
+h1 { font-size: 23pt; line-height: 1.25; margin: 0 0 6mm; }
+h2 { font-size: 15pt; margin: 9mm 0 3mm; padding-bottom: 1.2mm; border-bottom: 1.5px solid #257de0; break-after: avoid; }
+h3 { font-size: 11.8pt; margin: 5.5mm 0 1.8mm; break-after: avoid; }
+p { margin: 0 0 2.8mm; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 3mm; padding-left: 6mm; } li { margin-bottom: 1.1mm; }
+table { border-collapse: collapse; width: 100%; font-size: 8.9pt; line-height: 1.35; margin: 1.5mm 0 4.5mm; break-inside: avoid; }
+th, td { border-bottom: 1px solid #d5d5d5; padding: 1.3mm 1.8mm; text-align: left; vertical-align: top; }
+th { background: #eef4fc; border-bottom: 1.5px solid #257de0; }
+td.n, th.n { text-align: right; white-space: nowrap; }
+tr.best td { font-weight: 600; background: #eef8f0; }
+caption { caption-side: top; text-align: left; font-weight: 600; font-size: 9.2pt; margin-bottom: 1.2mm; break-after: avoid; }
+figure { margin: 3mm 0 5mm; text-align: center; break-inside: avoid; }
+figure img { max-width: 100%; max-height: 105mm; }
+figcaption { font-size: 9pt; color: #444; margin-top: 1.5mm; text-align: left; }
+code { font: 9pt Consolas, "Courier New", monospace; background: #f3f3f3; padding: 0 1mm; }
+.f { text-align: center; font-family: Cambria, "Times New Roman", serif; font-size: 11.5pt; margin: 2mm 0 3.5mm; break-inside: avoid; }
+.cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; break-after: page; }
+.cover .sub { font-size: 13pt; color: #444; margin-bottom: 18mm; }
+.cover table { width: auto; font-size: 11pt; } .cover td { border: 0; padding: 1.4mm 7mm 1.4mm 0; }
+.pair { display: flex; gap: 4mm; align-items: flex-start; } .pair img { width: 49%; }
+a { color: #1b64be; text-decoration: none; }
+.toc { columns: 1; list-style: none; padding: 0; } .toc li { margin-bottom: 1.6mm; }
+.refs li { margin-bottom: 1.8mm; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+<h1>KrediRisk: Makine Öğrenmesi ile Kredi Temerrüt Riski Tahmini</h1>
+<div class="sub">Introduction to Machine Learning dersi dönem projesi raporu</div>
+<table>
+<tr><td>Hazırlayan</td><td><b>Alperen Çiftcibaşı</b> (bireysel proje)</td></tr>
+<tr><td>Tarih</td><td>Aralık 2026</td></tr>
+<tr><td>Kaynak kod</td><td><a href="https://github.com/alperenCiftcibasi/credit-risk-term-project">github.com/alperenCiftcibasi/credit-risk-term-project</a></td></tr>
+<tr><td>Canlı uygulama</td><td><a href="https://credit-risk-term-project.streamlit.app/">credit-risk-term-project.streamlit.app</a></td></tr>
+<tr><td>Veri seti</td><td><a href="https://www.kaggle.com/datasets/laotse/credit-risk-dataset">Kaggle: Credit Risk Dataset (laotse)</a></td></tr>
+</table>
+</section>
+
+<h2 style="margin-top:0">İçindekiler</h2>
+<ol class="toc">
+<li>1. Özet</li><li>2. Giriş ve problem tanımı</li><li>3. Veri seti</li><li>4. Keşifsel veri analizi</li>
+<li>5. Veri ön işleme</li><li>6. Yöntemler</li><li>7. Hiperparametre optimizasyonu</li>
+<li>8. Sonuçlar ve karşılaştırma</li><li>9. Web uygulaması</li><li>10. Tartışma ve sınırlılıklar</li>
+<li>11. Sonuç</li><li>12. Kaynakça</li>
+</ol>
+
+<h2>1. Özet</h2>
+<p>Bu projede bir kredi başvurusunun temerrüde düşüp düşmeyeceği, başvuru anında bilinen 11 özellikten tahmin edildi. Kaggle'daki Credit Risk Dataset kullanıldı (32.581 başvuru, temerrüt oranı %21,8). Temizlikten sonra kalan 32.409 başvuru, sınıf oranı korunarak %80 eğitim ve %20 test olarak ayrıldı.</p>
+<p>Dört algoritma karşılaştırıldı: Lojistik Regresyon, K-En Yakın Komşu (KNN), Random Forest ve XGBoost. Hiperparametreler, karar eşikleri ve en iyi model yalnızca eğitim verisindeki 5 katlı çapraz doğrulamayla seçildi. En iyi model <b>XGBoost</b> oldu: test setinde ROC-AUC <b>0,954</b> (%95 güven aralığı 0,947–0,960) ve PR-AUC <b>0,913</b>. Seçilen eşikte "riskli" denen başvuruların %95,3'ü gerçekten temerrüde düştü ve temerrütlerin %75,1'i yakalandı.</p>
+<p>Sınıf ağırlıklarının yukarı kaydırdığı olasılıklar Platt yöntemiyle kalibre edildi; böylece modelin çıktısı "100 benzer başvurudan kaçı temerrüde düşer" diye okunabiliyor. Sonuç, her tahminin nedenini SHAP ile açıklayan dört sayfalı bir Streamlit uygulaması olarak yayına alındı.</p>
+
+<h2>2. Giriş ve problem tanımı</h2>
+<p>Banka kredi verirken iki tür hata yapabilir. Geri ödemeyecek bir müşteriye kredi verirse anaparanın bir bölümünü kaybeder. Ödeyecek bir müşteriyi reddederse yalnızca o kredinin faiz gelirinden olur. İlk hata genellikle daha pahalıdır; ancak herkesi reddetmek de çözüm değildir. Bu yüzden modelden beklenen yalnızca "evet/hayır" değil, güvenilir bir <b>temerrüt olasılığıdır</b>. Karar, bu olasılığa uygulanan bir eşikle verilir ve eşik bankanın iş politikasını yansıtır.</p>
+<p>Problem <b>ikili sınıflandırma</b> olarak kuruldu: hedef <code>loan_status</code> (1 = temerrüt, 0 = sorunsuz).</p>
+<h3>Neden accuracy ana metrik değil?</h3>
+<p>Başvuruların yaklaşık %78'i sorunsuz. Herkese "sorunsuz" diyen bir model %78 doğruluk alır ama tek bir riskli başvuruyu yakalamaz. Bu yüzden:</p>
+<ul>
+<li><b>ROC-AUC</b> (ana metrik): modelin riskli başvuruları sorunsuzların üstünde sıralama başarısı. Eşikten bağımsızdır.</li>
+<li><b>PR-AUC:</b> azınlık sınıfındaki (temerrüt) başarı. Dengesiz veride model farklarını daha açık gösterir.</li>
+<li><b>Precision, recall, F1:</b> seçilen eşikteki kararların kalitesi. Precision "riskli dediklerimin kaçı doğru", recall "temerrütlerin kaçını yakaladım" sorusunu yanıtlar.</li>
+<li><b>Brier skoru:</b> olasılıkların gerçeğe yakınlığı; ortalama (tahmin − gerçek)². Düşük olması iyidir.</li>
+</ul>
+
+<h2>3. Veri seti</h2>
+<p>Veri seti Kaggle'da CC0 (kamu malı) lisansıyla yayımlanmıştır ve 32.581 satır, 12 sütundan oluşur. Kaggle sayfasına göre sütunlar <b>kredi bürosu verisini simüle eder</b>; ülke, kurum, dönem ve para birimi belirtilmemiştir. Bunun sonuçları 10. bölümde tartışılıyor.</p>
+<table>
+<caption>Tablo 1. Değişkenler (ham veri)</caption>
+<tr><th>Sütun</th><th>Anlamı</th><th>Tip</th><th class="n">Medyan</th><th class="n">Ortalama</th><th class="n">En büyük</th></tr>
+<tr><td><code>person_age</code></td><td>Yaş</td><td>sayısal</td><td class="n">26</td><td class="n">27,7</td><td class="n">144</td></tr>
+<tr><td><code>person_income</code></td><td>Yıllık gelir</td><td>sayısal</td><td class="n">55.000</td><td class="n">66.075</td><td class="n">6.000.000</td></tr>
+<tr><td><code>person_emp_length</code></td><td>Çalışma süresi (yıl); 895 eksik</td><td>sayısal</td><td class="n">4</td><td class="n">4,8</td><td class="n">123</td></tr>
+<tr><td><code>loan_amnt</code></td><td>Kredi tutarı</td><td>sayısal</td><td class="n">8.000</td><td class="n">9.589</td><td class="n">35.000</td></tr>
+<tr><td><code>loan_int_rate</code></td><td>Faiz oranı (%); 3.116 eksik</td><td>sayısal</td><td class="n">10,99</td><td class="n">11,01</td><td class="n">23,22</td></tr>
+<tr><td><code>loan_percent_income</code></td><td>Kredi tutarı / yıllık gelir</td><td>sayısal</td><td class="n">0,15</td><td class="n">0,17</td><td class="n">0,83</td></tr>
+<tr><td><code>cb_person_cred_hist_length</code></td><td>Kredi geçmişi (yıl)</td><td>sayısal</td><td class="n">4</td><td class="n">5,8</td><td class="n">30</td></tr>
+<tr><td><code>person_home_ownership</code></td><td>Konut durumu</td><td>kategorik</td><td colspan="3">kiracı, konut kredili, ev sahibi, diğer</td></tr>
+<tr><td><code>loan_intent</code></td><td>Kredi amacı</td><td>kategorik</td><td colspan="3">eğitim, sağlık, girişim, kişisel, borç birleştirme, ev tadilatı</td></tr>
+<tr><td><code>loan_grade</code></td><td>Kredi notu</td><td>sıralı</td><td colspan="3">A (en düşük risk) … G (en yüksek risk)</td></tr>
+<tr><td><code>cb_person_default_on_file</code></td><td>Geçmiş temerrüt kaydı</td><td>ikili</td><td colspan="3">N (yok), Y (var)</td></tr>
+<tr><td><code>loan_status</code></td><td><b>Hedef:</b> temerrüt</td><td>ikili</td><td colspan="3">1: 7.108 (%21,8), 0: 25.473 (%78,2)</td></tr>
+</table>
+
+<h2>4. Keşifsel veri analizi</h2>
+<p>Analizin tamamı <code>notebooks/01_eda.ipynb</code> dosyasındadır. Burada yalnızca modellemeyi etkileyen bulgular var. Oranlar ham veriden hesaplandı.</p>
+
+<h3>4.1. Kredi notu en güçlü kategorik sinyal</h3>
+<p>Temerrüt oranı A notunda %10,0, C notunda %20,7, D notunda %59,0 ve G notunda %98,4. Artış düzenli olduğu için not, modele sıralı bir sayı olarak verildi. Faiz oranı notla çok sıkı ilişkili (sıra korelasyonu ρ = 0,93); bu bulgu eksik faizlerin nasıl doldurulacağını belirledi.</p>
+<figure><img src="figures/eda_default_rate_by_category.png" alt=""><figcaption><b>Şekil 1.</b> Kategorik değişkenlere göre temerrüt oranı (%95 güven aralığıyla).</figcaption></figure>
+
+<h3>4.2. Kredi/gelir oranında eşik etkisi</h3>
+<p>Kredi/gelir oranı 0,2–0,3 aralığındayken temerrüt oranı %21,9; 0,3–0,4 aralığında %68,7. İlişki düz bir doğru değil, <b>0,30'da bir basamak</b> biçiminde.</p>
+<figure><img src="figures/eda_default_rate_by_bins.png" alt=""><figcaption><b>Şekil 2.</b> Sayısal değişkenlerin aralıklarına göre temerrüt oranı.</figcaption></figure>
+
+<h3>4.3. Konut durumu ile not birlikte etkili</h3>
+<p>D notlu kiracılarda temerrüt oranı %74, aynı nottaki ev sahiplerinde %6. Yani notun anlamı konut durumuna göre değişiyor. Eşik ve etkileşim içeren bu yapı, ağaç tabanlı modellerin avantajlı olacağını düşündürdü; sonuçlar da bunu doğruladı (Bölüm 8).</p>
+<figure><img src="figures/eda_home_grade_heatmap.png" alt="" style="max-height:72mm"><figcaption><b>Şekil 3.</b> Konut durumu ve kredi notuna göre temerrüt oranı.</figcaption></figure>
+
+<h3>4.4. Hedefe bağlı bir veri izi</h3>
+<p><code>loan_percent_income</code> sütunu, kredi tutarının gelire bölümü olmalı. Kontrol edildiğinde 429 satırda kayıtlı değerin hesaplanan değerin yaklaşık 0,85 katı olduğu ve bu satırların <b>tamamının temerrüt</b> olduğu görüldü. Model bu farkı öğrenirse test skoru yükselir, ama gerçek bir başvuruda böyle bir iz bulunmaz. Bu bir <b>hedef sızıntısıdır</b>. Ham sütun kullanılmadı; oran, modelin ilk adımında tutar ÷ gelir olarak yeniden hesaplanıyor.</p>
+<figure><img src="figures/eda_percent_income_check.png" alt="" style="max-height:75mm"><figcaption><b>Şekil 4.</b> Kayıtlı oran ile hesaplanan oranın karşılaştırması. Sapan 429 satırın hepsi temerrüt.</figcaption></figure>
+
+<h3>4.5. Eksik değerler</h3>
+<p>Çalışma süresi eksik olan başvurularda temerrüt %31,5, dolu olanlarda %21,5. Fark istatistiksel olarak anlamlı (z = 7,12). Faiz oranının eksikliğinde ise belirgin bir fark yok (%20,7 ve %21,9; p = 0,10). Bu yüzden çalışma süresi için bir "eksikti" bayrağı denendi (Bölüm 5.3).</p>
+
+<h2>5. Veri ön işleme</h2>
+<h3>5.1. Temizlik</h3>
+<table>
+<caption>Tablo 2. Temizlik kuralları</caption>
+<tr><th>Kural</th><th class="n">Ham veride eşleşen</th><th class="n">Silinen</th><th class="n">Silinen temerrüt</th></tr>
+<tr><td>Tekrarlı satır (12 sütun aynı)</td><td class="n">165</td><td class="n">165</td><td class="n">19</td></tr>
+<tr><td>Yaş &gt; 100</td><td class="n">5</td><td class="n">5</td><td class="n">0</td></tr>
+<tr><td>Çalışma süresi &gt; 60 yıl</td><td class="n">2</td><td class="n">2</td><td class="n">1</td></tr>
+<tr><td>Çalışma süresi &gt; yaş − 14</td><td class="n">2</td><td class="n">0 (önceki kuralla silindi)</td><td class="n">0</td></tr>
+<tr class="best"><td>Toplam</td><td class="n"></td><td class="n">172 (%0,53)</td><td class="n">20</td></tr>
+</table>
+<p>Temizlikten sonra 32.409 satır kaldı. Bu kurallar eğitim/test ayrımından önce uygulandı. Bu sızıntı oluşturmaz, çünkü "yaş 144 olamaz" gibi kurallar veriden öğrenilmez, alan bilgisinden gelir. Tekrarlı satırların önce silinmesi ayrıca aynı kaydın hem eğitimde hem testte bulunmasını önler.</p>
+
+<h3>5.2. Eğitim/test ayrımı ve sızıntı önlemi</h3>
+<p>Veri, temerrüt oranı korunarak (stratified) 25.927 eğitim ve 6.482 test satırına ayrıldı (<code>random_state = 42</code>). Medyan, ortalama, standart sapma ve kategori listesi gibi <b>veriden öğrenilen her değer</b> scikit-learn <code>Pipeline</code> içinde hesaplanıyor. Çapraz doğrulamada bu değerler her katta yalnızca o katın eğitim bölümünden öğreniliyor; doğrulama katı ve test seti hesaba girmiyor.</p>
+
+<h3>5.3. Dönüşümler</h3>
+<table>
+<caption>Tablo 3. Pipeline adımları (her iki yol da 19 sütun üretir)</caption>
+<tr><th>Adım</th><th>LogReg, KNN</th><th>Random Forest, XGBoost</th><th>Neden</th></tr>
+<tr><td>Kredi/gelir oranı</td><td colspan="2">tutar ÷ gelir olarak hesaplanır</td><td>Ham sütundaki hedef izi (Bölüm 4.4)</td></tr>
+<tr><td>Eksik faiz</td><td colspan="2">aynı kredi notunun eğitim medyanı</td><td>Faiz nota bağlı; genel medyan A ile G notuna aynı faizi verirdi</td></tr>
+<tr><td>Eksik çalışma süresi</td><td colspan="2">eğitim medyanı</td><td>Çarpık dağılımda medyan, ortalamadan daha dayanıklı</td></tr>
+<tr><td>Gelir ve tutar</td><td>log(1 + x), sonra ölçekleme</td><td>olduğu gibi</td><td>Uzun sağ kuyruk doğrusal modeli ve mesafeyi bozar</td></tr>
+<tr><td>Diğer sayısallar</td><td>ölçekleme (ortalama 0, std 1)</td><td>olduğu gibi</td><td>KNN mesafeye, LogReg cezası ölçeğe duyarlı; ağaçlar değil</td></tr>
+<tr><td>Kredi notu</td><td colspan="2">sıralı kod: A = 0 … G = 6</td><td>Notun doğal bir sırası var</td></tr>
+<tr><td>Konut, amaç</td><td colspan="2">one-hot</td><td>Kategoriler arasında sıra yok</td></tr>
+</table>
+<p><b>Eksiklik bayrağı.</b> Çalışma süresi için eklenen bayrağın çapraz doğrulama ROC-AUC'sine katkısı hiçbir modelde katlar arası standart sapmayı aşmadı (en büyük +0,0010; XGBoost'ta −0,0004). İlişki gerçek olsa da başvuruların yalnızca %2,75'ini ilgilendiriyor. Bayrak kaldırıldı.</p>
+
+<h3>5.4. Sınıf dengesizliği</h3>
+<p>Sınıf ağırlığı ve SMOTE, eğitim katları üzerinde karşılaştırıldı. Hiçbiri ROC-AUC'yi anlamlı biçimde artırmadı; çünkü dengeleme sıralamayı değil, olasılıkların düzeyini değiştirir.</p>
+<table>
+<caption>Tablo 4. Dengeleme yöntemleri (5 katlı CV, 0,5 eşiği)</caption>
+<tr><th>Model</th><th>Yöntem</th><th class="n">ROC-AUC</th><th class="n">Recall</th></tr>
+<tr><td>Lojistik Regresyon</td><td>yok</td><td class="n">0,874</td><td class="n">0,535</td></tr>
+<tr><td></td><td>sınıf ağırlığı</td><td class="n">0,875</td><td class="n">0,787</td></tr>
+<tr><td></td><td>SMOTE</td><td class="n">0,874</td><td class="n">0,786</td></tr>
+<tr><td>XGBoost</td><td>yok</td><td class="n">0,947</td><td class="n">0,738</td></tr>
+<tr><td></td><td>sınıf ağırlığı</td><td class="n">0,946</td><td class="n">0,792</td></tr>
+<tr><td></td><td>SMOTE</td><td class="n">0,942</td><td class="n">0,739</td></tr>
+</table>
+<p>SMOTE kullanılmadı: XGBoost'ta ROC-AUC'yi düşürdü ve one-hot sütunlarda "0,4 kiracı" gibi gerçekte olmayan örnekler üretiyor. Sınıf ağırlığı ise hiperparametre aramasına bir seçenek olarak eklendi.</p>
+
+<h2>6. Yöntemler</h2>
+<p>Algoritmalar dört farklı öğrenme yaklaşımını temsil edecek biçimde seçildi. Alt sınır olarak herkese "sorunsuz" diyen bir Dummy model de ölçüldü.</p>
+
+<h3>6.1. Lojistik Regresyon (doğrusal)</h3>
+<p>Özelliklerin ağırlıklı toplamını sigmoid fonksiyonuyla olasılığa çevirir:</p>
+<div class="f">p = σ(w·x + b) = 1 / (1 + e<sup>−(w·x + b)</sup>)</div>
+<p>Aşırı öğrenmeyi önlemek için büyük katsayılar cezalandırılır. <code>C</code> küçüldükçe ceza güçlenir. L1 cezası bazı katsayıları tam sıfır yapar, L2 yalnızca küçültür. <b>Neden seçildi:</b> hızlı ve yorumlanabilir; daha karmaşık modellerin gerçekten bir şey kazandırıp kazandırmadığını gösteren referans.</p>
+
+<h3>6.2. K-En Yakın Komşu (örnek tabanlı)</h3>
+<p>Yeni başvuruya en yakın <code>k</code> eğitim örneğini bulur; olasılık, bu komşulardaki temerrüt payıdır. <code>k</code> küçükse model gürültüyü ezberler, büyükse yerel ayrıntıyı kaybeder. <b>Neden seçildi:</b> hiçbir biçim varsaymadan doğrusal olmayan yapıyı yakalayabilir ve ölçeklemenin önemini gösterir.</p>
+
+<h3>6.3. Random Forest (bagging)</h3>
+<p>Her ağaç, satırların rastgele bir örneğiyle ve her bölünmede rastgele seçilmiş özelliklerle eğitilir; tahminler ortalanır. Tek tek kararsız olan ağaçların ortalaması <b>varyansı</b> düşürür. <b>Neden seçildi:</b> EDA'da görülen eşik ve etkileşimleri elle özellik türetmeden öğrenir, ayara az duyarlıdır.</p>
+
+<h3>6.4. XGBoost (boosting)</h3>
+<p style="break-after:avoid">Ağaçlar sırayla eklenir ve her yeni ağaç, o ana kadarki modelin hatasını azaltacak yönde eğitilir:</p>
+<div class="f">F<sub>m</sub>(x) = F<sub>m−1</sub>(x) + η · f<sub>m</sub>(x)</div>
+<p>η öğrenme oranıdır; küçük η daha çok ağaç gerektirir ama genellikle daha iyi geneller. Ağaç karmaşıklığına ceza eklenmesi aşırı öğrenmeyi sınırlar. <b>Neden seçildi:</b> tablo verisinde en başarılı yöntemlerden biri; yanlılığı da azalttığı için Random Forest'tan ileri gidebilir.</p>
+
+<h3>6.5. Değerlendirme düzeni</h3>
+<p>Tüm seçimler eğitim verisinde, aynı 5 stratified katla yapıldı. Test seti hiçbir seçimde kullanılmadı.</p>
+<table>
+<caption>Tablo 5. Başlangıç sonuçları (varsayılan parametreler, 5 katlı CV, ortalama ± std)</caption>
+<tr><th>Model</th><th class="n">ROC-AUC</th><th class="n">PR-AUC</th><th class="n">Recall</th><th class="n">Precision</th><th class="n">Eğitim ROC-AUC</th></tr>
+<tr><td>Dummy</td><td class="n">0,500 ± 0,000</td><td class="n">0,219</td><td class="n">0,000</td><td class="n">0,000</td><td class="n">0,500</td></tr>
+<tr><td>Lojistik Regresyon</td><td class="n">0,874 ± 0,006</td><td class="n">0,724</td><td class="n">0,535</td><td class="n">0,762</td><td class="n">0,875</td></tr>
+<tr><td>KNN</td><td class="n">0,870 ± 0,006</td><td class="n">0,752</td><td class="n">0,621</td><td class="n">0,859</td><td class="n">0,965</td></tr>
+<tr><td>Random Forest</td><td class="n">0,929 ± 0,003</td><td class="n">0,882</td><td class="n">0,717</td><td class="n">0,970</td><td class="n">1,000</td></tr>
+<tr class="best"><td>XGBoost</td><td class="n">0,947 ± 0,002</td><td class="n">0,902</td><td class="n">0,738</td><td class="n">0,947</td><td class="n">0,993</td></tr>
+</table>
+<p>Eğitim ve doğrulama skoru arasındaki fark KNN'de 0,095, Random Forest'ta 0,071, XGBoost'ta 0,046, Lojistik Regresyon'da 0,001. En çok ezberleyen model KNN; Lojistik Regresyon'un sorunu ise aşırı öğrenme değil, verinin yapısına göre fazla basit olması.</p>
+
+<h2>7. Hiperparametre optimizasyonu</h2>
+<p>Küçük arama uzaylarında bütün kombinasyonları deneyen <code>GridSearchCV</code>, büyük uzaylarda sabit sayıda rastgele aday deneyen <code>RandomizedSearchCV</code> kullanıldı. Toplam 710 eğitim yapıldı ve yaklaşık 9 dakika sürdü. Seçim ölçütü ROC-AUC.</p>
+<table>
+<caption>Tablo 6. Arama uzayları</caption>
+<tr><th>Model</th><th>Yöntem</th><th>Aranan değerler</th></tr>
+<tr><td>Lojistik Regresyon</td><td>Grid, 24 aday</td><td>C: 0,001 – 100 (10'un katları); ceza: L1, L2; sınıf ağırlığı: yok, balanced</td></tr>
+<tr><td>KNN</td><td>Grid, 28 aday</td><td>k: 3, 5, 7, 11, 15, 21, 31; ağırlık: eşit, uzaklığa göre; mesafe: Manhattan (p = 1), Öklid (p = 2)</td></tr>
+<tr><td>Random Forest</td><td>Rastgele, 40 aday</td><td>ağaç: 200, 300, 500; derinlik: 10, 15, 20, 30, sınırsız; bölünme için en az örnek: 2, 5, 10; yaprakta en az örnek: 1, 2, 4; özellik: karekök, log2, 0,5; sınıf ağırlığı: yok, balanced, balanced_subsample</td></tr>
+<tr><td>XGBoost</td><td>Rastgele, 50 aday</td><td>ağaç: 200–1000; öğrenme oranı: 0,01–0,3 (log); derinlik: 3–10; satır ve sütun örnekleme: 0,6–1; min_child_weight: 1–10; gamma: 0–5; lambda: 0,5–5; scale_pos_weight: 1, 3,57</td></tr>
+</table>
+<table>
+<caption>Tablo 7. En iyi parametreler ve kazanç (CV ROC-AUC)</caption>
+<tr><th>Model</th><th>En iyi parametreler</th><th class="n">Önce</th><th class="n">Sonra</th><th class="n">Kazanç</th></tr>
+<tr><td>Lojistik Regresyon</td><td>C = 0,1; L1; balanced</td><td class="n">0,874</td><td class="n">0,875 ± 0,006</td><td class="n">+0,001</td></tr>
+<tr><td>KNN</td><td>k = 31; uzaklığa göre ağırlık; Manhattan</td><td class="n">0,870</td><td class="n">0,906 ± 0,005</td><td class="n"><b>+0,036</b></td></tr>
+<tr><td>Random Forest</td><td>300 ağaç; derinlik 30; özellik 0,5; bölünme 5; yaprak 1; balanced_subsample</td><td class="n">0,929</td><td class="n">0,937 ± 0,003</td><td class="n"><b>+0,007</b></td></tr>
+<tr><td>XGBoost</td><td>995 ağaç; öğrenme oranı 0,027; derinlik 7; min_child_weight 6; gamma 3,1; lambda 4,1; satır örnekleme 0,77; sütun örnekleme 0,95; scale_pos_weight 3,57</td><td class="n">0,947</td><td class="n">0,948 ± 0,002</td><td class="n">+0,002</td></tr>
+</table>
+<p>Kazanç yalnızca KNN ve Random Forest'ta katlar arası standart sapmadan büyük. XGBoost ve Lojistik Regresyon'daki artış gürültü düzeyinde: XGBoost'un varsayılanları zaten iyiydi, Lojistik Regresyon'u ise parametreler değil doğrusal yapısı sınırlıyor.</p>
+<figure><img src="figures/hpo_before_after.png" alt=""><figcaption><b>Şekil 5.</b> Hiperparametre araması öncesi ve sonrası CV ROC-AUC; sağda kazanç ve gürültü düzeyi.</figcaption></figure>
+
+<h3>Eşik seçimi</h3>
+<p>Eşikler test setinde değil, eğitim verisinin <b>out-of-fold (OOF)</b> tahminlerinde seçildi: her satır, o satırı görmemiş bir modelle tahmin edildi. İki eşik belirlendi:</p>
+<ul>
+<li><b>F1 eşiği (temkinli):</b> precision ile recall'u dengeler. Projenin varsayılan eşiği.</li>
+<li><b>F2 eşiği (riski kaçırmama):</b> recall'a daha çok önem verir. Daha çok temerrüt yakalar, daha çok iyi müşteriyi de reddeder.</li>
+</ul>
+<figure><img src="figures/threshold_curve_xgb.png" alt="" style="max-height:80mm"><figcaption><b>Şekil 6.</b> XGBoost'ta eşiğe göre precision, recall ve F1 (eğitim OOF, kalibrasyon öncesi ölçek). Ham ölçekteki 0,69 ve 0,34 eşikleri, kalibrasyondan sonra 0,506 ve 0,161'e karşılık gelir.</figcaption></figure>
+
+<h2>8. Sonuçlar ve karşılaştırma</h2>
+<h3>8.1. Test sonuçları</h3>
+<table>
+<caption>Tablo 8. Test seti (6.482 başvuru), her model kendi F1 eşiğinde</caption>
+<tr><th>Model</th><th class="n">Eşik</th><th class="n">ROC-AUC [%95 GA]</th><th class="n">PR-AUC</th><th class="n">Accuracy</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1</th><th class="n">Brier</th></tr>
+<tr><td>Dummy</td><td class="n">0,500</td><td class="n">0,500</td><td class="n">0,219</td><td class="n">0,781</td><td class="n">0,000</td><td class="n">0,000</td><td class="n">0,000</td><td class="n">0,219</td></tr>
+<tr><td>Lojistik Regresyon</td><td class="n">0,358</td><td class="n">0,876 [0,866–0,886]</td><td class="n">0,707</td><td class="n">0,846</td><td class="n">0,642</td><td class="n">0,669</td><td class="n">0,655</td><td class="n">0,105</td></tr>
+<tr><td>KNN</td><td class="n">0,370</td><td class="n">0,912 [0,903–0,922]</td><td class="n">0,846</td><td class="n">0,908</td><td class="n">0,851</td><td class="n">0,703</td><td class="n">0,770</td><td class="n">0,079</td></tr>
+<tr><td>Random Forest</td><td class="n">0,434</td><td class="n">0,942 [0,934–0,949]</td><td class="n">0,900</td><td class="n">0,937</td><td class="n">0,962</td><td class="n">0,741</td><td class="n">0,837</td><td class="n">0,053</td></tr>
+<tr class="best"><td>XGBoost</td><td class="n">0,506</td><td class="n">0,954 [0,947–0,960]</td><td class="n">0,913</td><td class="n">0,938</td><td class="n">0,953</td><td class="n">0,751</td><td class="n">0,840</td><td class="n">0,050</td></tr>
+</table>
+<figure><div class="pair"><img src="figures/roc_curves.png" alt=""><img src="figures/pr_curves.png" alt=""></div><figcaption><b>Şekil 7.</b> Test setinde ROC (solda) ve precision–recall (sağda) eğrileri. Noktalar seçilen eşikleri gösterir.</figcaption></figure>
+
+<h3>8.2. Fark şans eseri olabilir mi?</h3>
+<p>Test setinden yerine koyarak 1.000 örnek çekildi ve bütün modeller aynı örneklerde ölçüldü (eşleşik bootstrap). XGBoost ile en yakın rakibi Random Forest arasındaki ROC-AUC farkı +0,012, %95 güven aralığı [+0,008, +0,015]. Aralık sıfırı içermiyor; fark örnekleme şansıyla açıklanamaz. Pratikte ise fark küçük: F1 değerleri 0,840 ve 0,837. XGBoost'un dosyası Random Forest'ınkinden yaklaşık 25 kat küçük olduğu için uygulamada da daha kullanışlı.</p>
+<table>
+<caption>Tablo 9. Çapraz doğrulama ile test sonuçlarının karşılaştırması (ROC-AUC)</caption>
+<tr><th>Model</th><th class="n">CV (ayarlı)</th><th class="n">Test</th><th class="n">Fark</th></tr>
+<tr><td>Lojistik Regresyon</td><td class="n">0,875 ± 0,006</td><td class="n">0,876</td><td class="n">+0,001</td></tr>
+<tr><td>KNN</td><td class="n">0,906 ± 0,005</td><td class="n">0,912</td><td class="n">+0,006</td></tr>
+<tr><td>Random Forest</td><td class="n">0,937 ± 0,003</td><td class="n">0,942</td><td class="n">+0,005</td></tr>
+<tr><td>XGBoost</td><td class="n">0,948 ± 0,002</td><td class="n">0,954</td><td class="n">+0,005</td></tr>
+</table>
+<p>Sıralama iki ölçümde de aynı ve test skorları CV'den düşük değil; aşırı öğrenme belirtisi yok. Testin biraz yüksek çıkmasının olası iki nedeni var: son modeller CV modellerinden %25 fazla veriyle eğitildi ve test skorunun kendisi de yaklaşık ±0,007 oynuyor.</p>
+
+<h3>8.3. Karışıklık matrisi ve eşiğin anlamı</h3>
+<figure><img src="figures/confusion_matrices.png" alt="" style="max-height:118mm"><figcaption><b>Şekil 8.</b> Test setinde karışıklık matrisleri (her model kendi eşiğinde).</figcaption></figure>
+<p>XGBoost 1.418 temerrüdün 1.065'ini yakaladı, 353'ünü kaçırdı ve 5.064 iyi müşterinin yalnızca 52'sini (%1,0) yanlışlıkla riskli saydı. Kaçırılan temerrüdü daha pahalı sayan bir banka F2 eşiğini (0,161) kullanabilir: testte recall 0,877'ye çıkar, precision 0,660'a iner. Hangisinin doğru olduğu modelin değil, bankanın maliyetlerinin yanıtlayacağı bir sorudur.</p>
+
+<h3>8.4. Olasılık kalibrasyonu</h3>
+<p>Sınıf ağırlığı temerrütleri 3,57 kat önemli saydığı için olasılıkları olduğundan yüksek gösteriyordu: XGBoost'un ortalama tahmini 0,293 iken gerçek oran 0,219'du. Sapma ilk olarak test grafiğinde fark edildi; aynı sapmanın eğitim OOF tahminlerinde de bulunduğu görülünce düzeltme <b>yalnızca eğitim verisiyle</b> yapıldı. Platt yönteminde ham skora iki parametreli bir lojistik eğri uydurulur:</p>
+<div class="f">p<sub>kalibre</sub> = σ(A · logit(p) + B)</div>
+<p>A pozitif olduğu için sıralama ve ROC-AUC değişmez. Eşikler yeniden aranmadı; aynı formülle dönüştürüldü, böylece bütün kararlar aynı kaldı.</p>
+<table>
+<caption>Tablo 10. Kalibrasyonun etkisi (test)</caption>
+<tr><th>Model</th><th class="n">Brier önce → sonra</th><th class="n">Ortalama tahmin önce → sonra (gerçek 0,219)</th></tr>
+<tr><td>Lojistik Regresyon</td><td class="n">0,141 → 0,105</td><td class="n">0,379 → 0,220</td></tr>
+<tr><td>Random Forest</td><td class="n">0,054 → 0,053</td><td class="n">0,237 → 0,221</td></tr>
+<tr><td>XGBoost</td><td class="n">0,062 → 0,050</td><td class="n">0,293 → 0,222</td></tr>
+<tr><td>KNN (kalibre edilmedi)</td><td class="n">0,079</td><td class="n">0,197</td></tr>
+</table>
+<p>KNN'de sınıf ağırlığı kullanılmadığı için düzeltilecek bir kayma yoktu. Yöntem yine de denendi ve OOF Brier skorunu kötüleştirdi (0,081 → 0,085); bu yüzden KNN ham hâliyle bırakıldı.</p>
+<figure><img src="figures/calibration_before_after.png" alt=""><figcaption><b>Şekil 9.</b> Kalibrasyon öncesi ve sonrası güvenilirlik eğrileri (üstte eğitim OOF, altta test). Köşegen, mükemmel kalibrasyondur.</figcaption></figure>
+
+<h3>8.5. Model neye bakıyor?</h3>
+<p>SHAP, bir tahmini özelliklerin katkılarına böler: katkıların toplamı, o başvurunun skoru ile ortalama skor arasındaki farka eşittir. En etkili üç özellik <b>kredi/gelir oranı, yıllık gelir ve kredi notu</b>. Özellik değerleri karıştırılınca skorun ne kadar düştüğünü ölçen permutation importance da aynı üçlüyü aynı sırayla veriyor.</p>
+<figure><img src="figures/shap_beeswarm_xgb.png" alt="" style="max-height:112mm"><figcaption><b>Şekil 10.</b> XGBoost için SHAP özeti. Her nokta bir başvuru; sağdaki noktalar riski artırır, kırmızı yüksek özellik değerini gösterir.</figcaption></figure>
+<p>Açıklamalar kalibrasyon öncesi XGBoost skoru üzerinden hesaplanır. Kalibrasyon bu skorun artan bir fonksiyonu olduğu için katkıların yönü ve sırası kalibre olasılık için de geçerlidir.</p>
+<p>Bulgular EDA ile tutarlı: yüksek kredi/gelir oranı, kötü not ve kiracı olmak riski artırıyor; yüksek gelir ve ev sahipliği azaltıyor. Geçmiş temerrüt kaydının önemi ise beklenenden düşük, çünkü taşıdığı bilginin çoğu kredi notunda zaten var.</p>
+
+<h3>8.6. Model nerede yanılıyor?</h3>
+<p>Kaçırılan temerrütler, yakalananlara değil iyi müşterilere benziyor.</p>
+<table>
+<caption>Tablo 11. XGBoost hata analizi (test, medyan değerler)</caption>
+<tr><th></th><th class="n">Kaçırılan temerrüt (353)</th><th class="n">Yakalanan temerrüt (1.065)</th><th class="n">İyi müşteri (5.012)</th></tr>
+<tr><td>Yıllık gelir</td><td class="n">54.000</td><td class="n">38.000</td><td class="n">60.000</td></tr>
+<tr><td>Kredi/gelir oranı</td><td class="n">0,136</td><td class="n">0,300</td><td class="n">0,133</td></tr>
+<tr><td>Faiz oranı (%)</td><td class="n">11,8</td><td class="n">14,3</td><td class="n">10,6</td></tr>
+<tr><td>A veya B notu payı</td><td class="n">%55,5</td><td class="n">%32,7</td><td class="n">%74,2</td></tr>
+<tr><td>Tahmin edilen olasılık</td><td class="n">0,165</td><td class="n">0,992</td><td class="n">0,028</td></tr>
+</table>
+<p>Kaçırılanların yarısından fazlası (%51,8) beş profilde toplanıyor: A–C notlu, kredi/gelir oranı 0,20'nin altında olan kiracılar ve konut kredililer. Bu profillerde temerrüt oranı %6–14, yani genel oranın altında. Model bu gruplara düşük risk vermekte haklı; içlerindeki temerrütleri ayıracak bilgi (işsizlik, sağlık sorunu gibi sonraki olaylar) veri setinde yok.</p>
+
+<h3>8.7. Kredi notu olmadan ne olur?</h3>
+<p>Kredi notu ve faiz, bankanın kendi risk değerlendirmesinin sonucu. İkisi çıkarılıp XGBoost aynı parametrelerle eğitildiğinde test ROC-AUC 0,954'ten 0,909'a (düşüş 0,044; %95 GA 0,037–0,052), PR-AUC 0,913'ten 0,825'e düştü. Not değerli ek bilgi taşıyor, ama model yalnızca başvuranın bilgileriyle de iyi bir ayrım yapıyor. Bu yalnızca bir analizdir; son model değiştirilmedi.</p>
+
+<h2>9. Web uygulaması</h2>
+<p>Uygulama Streamlit ile yazıldı ve Streamlit Community Cloud'da yayında: <a href="https://credit-risk-term-project.streamlit.app/">credit-risk-term-project.streamlit.app</a>.</p>
+<h3>9.1. Mimari</h3>
+<ul>
+<li><b>Uygulama eğitim yapmaz.</b> Eğitimde kaydedilen tam pipeline (ön işleme, model ve kalibratör) yüklenir. Formdaki bilgiler tabloya çevrilip doğrudan modele verilir; ön işleme modelin içinde olduğu için eğitimdekiyle aynıdır.</li>
+<li>Metrikler, eğriler ve test olasılıkları değerlendirme adımının yazdığı dosyalardan okunur.</li>
+<li>Modeller bir kez yüklenip önbellekte tutulur.</li>
+</ul>
+<h3>9.2. Sayfalar</h3>
+<ul>
+<li><b>Ana Sayfa:</b> problem, ana sonuçlar ve kullanım rehberi.</li>
+<li><b>Veri Keşfi:</b> yaş, amaç ve konut filtreleri; dağılımlar, kategori oranları, not × konut ısı haritası.</li>
+<li><b>Model Karşılaştırma:</b> test metrikleri, etkileşimli ROC/PR eğrileri ve eşik gezgini.</li>
+<li><b>Kredi Risk Tahmini:</b> başvuru formu, temerrüt olasılığı, dört modelin kararı ve SHAP açıklaması.</li>
+</ul>
+<figure><img src="figures/app_ana_sayfa.png" alt="" style="max-height:80mm"><figcaption><b>Şekil 11.</b> Ana Sayfa.</figcaption></figure>
+<figure><img src="figures/app_esik_gezgini.png" alt="" style="max-height:98mm"><figcaption><b>Şekil 12.</b> Eşik gezgini: kaydırıcı değiştikçe metrikler ve karışıklık matrisi güncellenir.</figcaption></figure>
+<figure><img src="figures/app_tahmin_sonuc.png" alt="" style="max-height:185mm"><figcaption><b>Şekil 13.</b> Kredi Risk Tahmini: test setindeki gerçek bir başvurunun sonucu, dört modelin kararı ve kararın nedenleri.</figcaption></figure>
+<h3>9.3. Kullanım güvenliği</h3>
+<ul>
+<li>İmkânsız girişler engellenir (örneğin yaş 16 ya da çalışma süresi yaş − 14'ten büyük).</li>
+<li>Eğitim verisinin %1–%99 aralığı dışındaki değerlerde "tahmin daha az güvenilir" uyarısı çıkar.</li>
+<li>Risk seviyesi sınırları iki karar eşiğinin kendisidir; bu yüzden rozet ile karar hiçbir zaman çelişmez.</li>
+</ul>
+<table>
+<caption>Tablo 12. Risk seviyelerinin kontrolü (eğitim OOF, 25.927 başvuru)</caption>
+<tr><th>Seviye</th><th>Olasılık</th><th class="n">Başvuru payı</th><th class="n">Gerçek temerrüt oranı</th></tr>
+<tr><td>Düşük</td><td>&lt; 0,161</td><td class="n">%71,9</td><td class="n">%4,2</td></tr>
+<tr><td>Orta</td><td>0,161 – 0,506</td><td class="n">%11,2</td><td class="n">%23,9</td></tr>
+<tr><td>Yüksek</td><td>≥ 0,506</td><td class="n">%17,0</td><td class="n">%95,5</td></tr>
+</table>
+
+<h2>10. Tartışma ve sınırlılıklar</h2>
+<p><b>Neden ağaç modelleri kazandı?</b> EDA'da görülen 0,30 eşiği ve not × konut etkileşimi, tek bir doğrusal sınırla ifade edilemez. Ağaçlar bunları bölünmelerle doğrudan öğrenir. KNN arada kaldı: yerel yapıyı yakalıyor ama bütün özelliklere aynı önemi veriyor.</p>
+<p>Sonuçlar şu sınırlılıklarla birlikte okunmalıdır:</p>
+<ul>
+<li><b>Veri gerçek bir bankanın verisi değil.</b> Simüle edilmiş olduğunu gösteren izler var: 429 satırlık hedefe bağlı sapma ve A/B notlarında hiç geçmiş temerrüt kaydı bulunmaması. Skorlar gerçek bir bankaya doğrudan genellenemez.</li>
+<li><b>Zaman boyutu yok.</b> Ekonomik koşullar değiştiğinde modelin başarısını koruyup korumayacağı ölçülemedi.</li>
+<li><b>Yalnızca verilen krediler var.</b> Reddedilen başvuruların sonucu bilinmediğinden model, onlara benzeyen kişilerde yanılabilir. Veri setinde bu durum açıkça belirtilmemiştir; bu, kredi verisinin genel bir sorunudur.</li>
+<li><b>Hiperparametre skorları hafif iyimser olabilir.</b> Aynı katlar hem seçim hem raporlama için kullanıldı. İç içe çapraz doğrulama daha temiz ama çok daha pahalı olurdu; tarafsız ölçüm test setidir.</li>
+<li><b>Test seti birden fazla kez hesaplandı.</b> Kalibrasyondan sonra değerlendirme yeniden çalıştırıldı. Test sonucuna bakılarak model ya da eşik seçilmedi; ROC-AUC ve seçilen eşikteki kararlar kalibrasyondan önce ve sonra aynı.</li>
+<li><b>Arama uzayının sınırına gelindi.</b> KNN'de en iyi k (31) ızgaranın son değeri, XGBoost'ta en iyi ağaç sayısı (995) üst sınıra çok yakın. Daha geniş bir uzay biraz daha iyi sonuç verebilirdi.</li>
+<li><b>KNN olasılıkları kalibre değil.</b> Orta-üst bölgede riski düşük gösteriyor: 0,47 dediği grupta gerçek oran 0,60.</li>
+<li><b>Adillik incelenmedi.</b> Yaş modelde bir özellik. Gerçek kullanımdan önce yaş gibi gruplar arasında hata oranlarının karşılaştırılması gerekir.</li>
+</ul>
+<p><b>Olası iyileştirmeler:</b> zamana göre ayrılmış veriyle sınama, bankanın gerçek maliyetlerinden hesaplanan bir eşik, daha geniş bir arama ve gruplara göre hata analizi.</p>
+
+<h2>11. Sonuç</h2>
+<p>Kredi temerrüdü, başvuru anındaki bilgilerle yüksek başarıyla tahmin edilebildi. XGBoost, test setinde 0,954 ROC-AUC ile diğer üç modeli anlamlı biçimde geçti. Projeden çıkan üç ana ders:</p>
+<ol>
+<li><b>Veriyi anlamak skordan önce gelir.</b> Hedefe bağlı sütun fark edilmeseydi model daha yüksek ama yanıltıcı bir skor alabilirdi.</li>
+<li><b>Hiperparametre ayarı her modele aynı ölçüde yaramaz.</b> KNN belirgin biçimde iyileşti; XGBoost'ta kazanç gürültü düzeyinde kaldı.</li>
+<li><b>İyi sıralama, doğru olasılık demek değildir.</b> Sınıf ağırlığı olasılıkları bozdu; kalibrasyon kararları değiştirmeden bunu düzeltti.</li>
+</ol>
+<p>Uygulama eğitim amaçlıdır; gerçek kredi kararı için kullanılmamalıdır.</p>
+<h3>Yapay zeka araçları beyanı</h3>
+<p>Projenin geliştirilmesinde ve bu raporun hazırlanmasında Claude / Claude Code kullanıldı. Yöntem seçimleri ve kodun mantığı öğrenci tarafından anlaşılmış ve doğrulanmıştır.</p>
+
+<h2>12. Kaynakça</h2>
+<ol class="refs">
+<li>Lao Tse. <i>Credit Risk Dataset</i>. Kaggle, 2020. <a href="https://www.kaggle.com/datasets/laotse/credit-risk-dataset">kaggle.com/datasets/laotse/credit-risk-dataset</a></li>
+<li>Pedregosa, F. ve diğ. Scikit-learn: Machine Learning in Python. <i>Journal of Machine Learning Research</i>, 12, 2825–2830, 2011.</li>
+<li>Cover, T. ve Hart, P. Nearest Neighbor Pattern Classification. <i>IEEE Transactions on Information Theory</i>, 13(1), 21–27, 1967.</li>
+<li>Breiman, L. Random Forests. <i>Machine Learning</i>, 45, 5–32, 2001.</li>
+<li>Chen, T. ve Guestrin, C. XGBoost: A Scalable Tree Boosting System. <i>KDD '16</i>, 785–794, 2016.</li>
+<li>Chawla, N. V. ve diğ. SMOTE: Synthetic Minority Over-sampling Technique. <i>Journal of Artificial Intelligence Research</i>, 16, 321–357, 2002.</li>
+<li>Bergstra, J. ve Bengio, Y. Random Search for Hyper-Parameter Optimization. <i>Journal of Machine Learning Research</i>, 13, 281–305, 2012.</li>
+<li>Platt, J. Probabilistic Outputs for Support Vector Machines and Comparisons to Regularized Likelihood Methods. <i>Advances in Large Margin Classifiers</i>, 61–74, 1999.</li>
+<li>Lundberg, S. M. ve Lee, S.-I. A Unified Approach to Interpreting Model Predictions. <i>NeurIPS 30</i>, 2017.</li>
+<li>Streamlit belgeleri. <a href="https://docs.streamlit.io/">docs.streamlit.io</a></li>
+</ol>
+</body>
+</html>
